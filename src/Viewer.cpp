@@ -4224,6 +4224,12 @@ static void viewer_action_handler_cb(GSimpleAction *action, GVariant *parameter,
 		}
 		else
 		{
+			int iOldOrientation = pViewerImpl->GetCurrentOrientation();
+			QuiverFile fRotate = pViewerImpl->m_ImageListPtr->GetCurrent();
+			if (fRotate.GetURI() && !fRotate.Modified() && iOldOrientation != fRotate.GetOrientation())
+			{
+				pViewerImpl->SetCurrentOrientation(fRotate.GetOrientation(), false);
+			}
 			quiver_image_view_rotate(imageview,TRUE);
 			if (pViewerImpl->m_pNavigationControl)
 				quiver_navigation_control_rotate(QUIVER_NAVIGATION_CONTROL(pViewerImpl->m_pNavigationControl), TRUE);
@@ -4247,6 +4253,12 @@ static void viewer_action_handler_cb(GSimpleAction *action, GVariant *parameter,
 		}
 		else
 		{
+			int iOldOrientation = pViewerImpl->GetCurrentOrientation();
+			QuiverFile fRotate = pViewerImpl->m_ImageListPtr->GetCurrent();
+			if (fRotate.GetURI() && !fRotate.Modified() && iOldOrientation != fRotate.GetOrientation())
+			{
+				pViewerImpl->SetCurrentOrientation(fRotate.GetOrientation(), false);
+			}
 			quiver_image_view_rotate(imageview,FALSE);
 			if (pViewerImpl->m_pNavigationControl)
 				quiver_navigation_control_rotate(QUIVER_NAVIGATION_CONTROL(pViewerImpl->m_pNavigationControl), FALSE);
