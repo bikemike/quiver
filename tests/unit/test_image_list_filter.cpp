@@ -564,6 +564,68 @@ TEST_CASE("ImageListFilter SetPredicate keeps the tracked current item",
     REQUIRE(std::string(filter->GetCurrent().GetURI()) == "file:///test/d.jpg");
 }
 
+TEST_CASE("ImageListFilter source observers see the new current item",
+    "[unit][filter][fast]")
+{
+    boost::shared_ptr<MockImageListView> mock(new MockImageListView(
+        {"file:///test/a.jpg", "file:///test/b.jpg"}));
+
+    class SourceObserver : public IImageListEventHandler
+    {
+    public:
+        ImageListFilter* filter = nullptr;
+        std::string uri;
+
+        void HandleContentsChanged(ImageListEventPtr) override {}
+        void HandleCurrentIndexChanged(ImageListEventPtr) override
+        {
+            QuiverFile f = filter ? filter->GetCurrent() : QuiverFile();
+            uri = f.GetURI() ? f.GetURI() : "";
+        }
+        void HandleItemAdded(ImageListEventPtr) override {}
+        void HandleItemRemoved(ImageListEventPtr) override {}
+        void HandleItemChanged(ImageListEventPtr) override {}
+        void HandleLoadProgress(double, int, int) override {}
+    };
+
+    class FilterObserver : public IImageListEventHandler
+    {
+    public:
+        std::vector<unsigned int> indexes;
+
+        void HandleContentsChanged(ImageListEventPtr) override {}
+        void HandleCurrentIndexChanged(ImageListEventPtr event) override
+        {
+            indexes.push_back(event->GetIndex());
+        }
+        void HandleItemAdded(ImageListEventPtr) override {}
+        void HandleItemRemoved(ImageListEventPtr) override {}
+        void HandleItemChanged(ImageListEventPtr) override {}
+        void HandleLoadProgress(double, int, int) override {}
+    };
+
+    boost::shared_ptr<SourceObserver> sourceObserver(new SourceObserver());
+    mock->AddEventHandler(sourceObserver);
+
+    boost::shared_ptr<ImageListFilter> filter(new ImageListFilter(
+        mock, [](const QuiverFile&) { return true; }));
+    sourceObserver->filter = filter.get();
+
+    boost::shared_ptr<FilterObserver> filterObserver(new FilterObserver());
+    filter->AddEventHandler(filterObserver);
+
+    REQUIRE(filter->SetCurrentIndex(1));
+    REQUIRE(filter->SetCurrentIndex(0));
+    REQUIRE(sourceObserver->uri == "file:///test/a.jpg");
+
+    sourceObserver->uri.clear();
+    filterObserver->indexes.clear();
+
+    REQUIRE(filter->SetCurrentIndex(1));
+    REQUIRE(sourceObserver->uri == "file:///test/b.jpg");
+    REQUIRE(filterObserver->indexes == std::vector<unsigned int>{1});
+}
+
 TEST_CASE("FilteredImageList maps browser selection to master indices",
 	"[image_list_filter]")
 {

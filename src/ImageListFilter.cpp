@@ -211,23 +211,33 @@ bool ImageListFilter::Last()
 bool ImageListFilter::SetCurrentIndex(unsigned int iIndex)
 {
 	unsigned int iSourceIndex = 0;
+	std::string oldURI;
 	{
 		std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
 		RebuildIfNeeded();
 		if (iIndex >= m_vectMap.size())
 			return false;
 		iSourceIndex = m_vectMap[iIndex];
+		oldURI = m_szCurrentURI;
+		const char* uri = SourceGet(iSourceIndex).GetURI();
+		m_szCurrentURI = uri ? uri : "";
 	}
 
 	/* The source emits its change event synchronously while this call is in
 	 * progress.  Do not hold our mutex across it: the event handler and the
 	 * thumbnail loader take these mutexes in the opposite direction. */
 	const bool bOk = m_pSource->SetCurrentIndex(iSourceIndex);
-	if (bOk)
 	{
 		std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
-		const char* uri = SourceGet(iSourceIndex).GetURI();
-		m_szCurrentURI = uri ? uri : "";
+		if (bOk)
+		{
+			const char* uri = SourceGet(iSourceIndex).GetURI();
+			m_szCurrentURI = uri ? uri : "";
+		}
+		else
+		{
+			m_szCurrentURI = oldURI;
+		}
 	}
 	return bOk;
 }
@@ -321,22 +331,32 @@ void ImageListFilter::HandleCurrentIndexChanged(ImageListEventPtr event)
 	unsigned int iEmitOld = 0;
 	{
 		std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
-		const int iOld = m_iLastEmittedView;
+		const unsigned int iSourceNew = event->GetIndex();
 
 		// a selection on a filtered-out item (e.g. a folder clicked in the
 		// browser) must not move this view
-		if (!ImageListFilterMatch(m_pred, SourceGet(event->GetIndex())))
+		if (!ImageListFilterMatch(m_pred, SourceGet(iSourceNew)))
 			return;
 
-		const char* uri = SourceGet(event->GetIndex()).GetURI();
-		m_szCurrentURI = uri ? uri : "";
-		const int iNew = ResolveViewIndex();
+		unsigned int iNew = 0;
+		if (!MapPosOfSource(iSourceNew, iNew))
+			return;
 
-		if (iNew != iOld)
+		unsigned int iOld = 0;
+		const unsigned int iSourceOld = event->GetOldIndex();
+		const bool bOldMapped = iSourceOld < (m_pSource ? m_pSource->GetSize() : 0u) &&
+			ImageListFilterMatch(m_pred, SourceGet(iSourceOld)) &&
+			MapPosOfSource(iSourceOld, iOld);
+
+		const char* uri = SourceGet(iSourceNew).GetURI();
+		m_szCurrentURI = uri ? uri : "";
+		(void)ResolveViewIndex();
+
+		if (!bOldMapped || iOld != iNew)
 		{
 			bEmit = true;
-			iEmitNew = (0 <= iNew) ? (unsigned int)iNew : 0;
-			iEmitOld = (0 < iOld) ? (unsigned int)iOld : 0;
+			iEmitNew = iNew;
+			iEmitOld = bOldMapped ? iOld : iNew;
 		}
 	}
 	if (bEmit)
