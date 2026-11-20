@@ -70,6 +70,13 @@ public:
 	bool        MatchesFile(const std::string& filepath, bool is_video) const;
 	static std::vector<std::string> ParseExtensions(const std::string& exts_str);
 
+	// Expands %f and %d into shell-quoted path arguments. A placeholder may be
+	// written bare or enclosed in matching single/double quotes; both forms
+	// produce the same safely escaped command.
+	static std::string ExpandCommand(const std::string& command,
+		const std::vector<std::string>& files,
+		const std::vector<std::string>& directories);
+
 	bool        GetShowOutput() const{return m_bShowOutput;}
 	void        SetShowOutput(bool bShowOutput){m_bShowOutput = bShowOutput;}
 

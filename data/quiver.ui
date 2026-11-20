@@ -279,7 +279,7 @@
                   <object class="GtkLabel" id="label52">
                     <property name="valign">center</property>
                     <property name="xalign">0</property>
-                    <property name="label" translatable="1">&lt;b&gt;Command Line&lt;/b&gt; &lt;small&gt;(%f for file name, %d for directory name)&lt;/small&gt;</property>
+                    <property name="label" translatable="1">&lt;b&gt;Command Line&lt;/b&gt; &lt;small&gt;(%f for full file path, %d for directory; quoting is optional)&lt;/small&gt;</property>
                     <property name="use_markup">1</property>
                   </object>
                 </child>

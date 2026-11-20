@@ -6318,44 +6318,31 @@ static void quiver_new_action_handler_cb(GSimpleAction *action, GVariant *parame
 
 			if (!extTool->GetSeparateProcess())
 			{
-				string str_files;
-				string str_dirs;
+				vector<string> toolFiles(files.begin(), files.end());
+				vector<string> toolDirectories;
+				toolDirectories.reserve(toolFiles.size());
 
-				list<string>::iterator itr;
-				for (itr = files.begin(); files.end() != itr; ++itr)
+				for (const string& file : toolFiles)
 				{
-					str_files += "\"" + *itr + "\" "; 
-				}
-
-				for (itr = files.begin(); files.end() != itr; ++itr)
-				{
-					gchar *szDir = g_path_get_dirname ((*itr).c_str());
-					str_dirs += "\"" + string(szDir) + "\" "; 
+					gchar* szDir = g_path_get_dirname(file.c_str());
+					toolDirectories.push_back(szDir);
 					g_free(szDir);
 				}
-				string cmd = extTool->GetCmd();
-				boost::replace_all(cmd,"%f", str_files);
-				boost::replace_all(cmd,"%d", str_dirs);
 
-				commands.push_back(cmd);
+				commands.push_back(ExternalTool::ExpandCommand(
+					extTool->GetCmd(), toolFiles, toolDirectories));
 			}
 			else
 			{
-				list<string>::iterator itr;
-				for (itr = files.begin(); files.end() != itr; ++itr)
+				for (const string& file : files)
 				{
-					string file, directory, cmd;
-					file = *itr;
-					cmd = extTool->GetCmd();
-					
-					gchar *szDir = g_path_get_dirname (file.c_str());
-					directory = szDir;
+					gchar* szDir = g_path_get_dirname(file.c_str());
+					const vector<string> toolFiles{file};
+					const vector<string> toolDirectories{szDir};
 					g_free(szDir);
-					
-					boost::replace_all(cmd,"%f", "\"" + file + "\"");
-					boost::replace_all(cmd,"%d", "\"" + directory + "\"");
-					
-					commands.push_back(cmd);			
+
+					commands.push_back(ExternalTool::ExpandCommand(
+						extTool->GetCmd(), toolFiles, toolDirectories));
 				}
 			}
 

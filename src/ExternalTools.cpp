@@ -1,6 +1,7 @@
 #include <ExternalTools.h>
 #include "Preferences.h"
 #include <gtk/gtk.h>
+#include <glib.h>
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -27,6 +28,85 @@
 #define EXTERNAL_TOOL_KEY_SHORTCUT           "shortcut"
 
 using namespace std;
+
+namespace
+{
+	std::string QuoteShellArgument(const std::string& argument)
+	{
+		gchar* quoted = g_shell_quote(argument.c_str());
+		const std::string result(quoted);
+		g_free(quoted);
+		return result;
+	}
+
+	std::string QuoteShellArguments(const std::vector<std::string>& arguments)
+	{
+		std::string result;
+		for (const auto& argument : arguments)
+		{
+			if (!result.empty())
+			{
+				result += ' ';
+			}
+			result += QuoteShellArgument(argument);
+		}
+		return result;
+	}
+}
+
+std::string ExternalTool::ExpandCommand(const std::string& command,
+	const std::vector<std::string>& files,
+	const std::vector<std::string>& directories)
+{
+	const std::string fileArguments = QuoteShellArguments(files);
+	const std::string directoryArguments = QuoteShellArguments(directories);
+
+	std::string expanded;
+	expanded.reserve(command.size() + fileArguments.size() + directoryArguments.size());
+
+	for (size_t pos = 0; pos < command.size();)
+	{
+		const std::string* replacement = nullptr;
+		if (command.compare(pos, 2, "%f") == 0)
+		{
+			replacement = &fileArguments;
+		}
+		else if (command.compare(pos, 2, "%d") == 0)
+		{
+			replacement = &directoryArguments;
+		}
+
+		if (replacement == nullptr)
+		{
+			expanded += command[pos++];
+			continue;
+		}
+
+		size_t tokenEnd = pos + 2;
+
+		// Existing configurations commonly write "%f" or '%f'. The replacement
+		// is already shell-quoted, so drop a matching pair of user-supplied
+		// quotes around the whole placeholder to avoid double quoting.
+		if (pos > 0 && tokenEnd < command.size())
+		{
+			const char before = command[pos - 1];
+			const char after = command[tokenEnd];
+			if ((before == '"' && after == '"') || (before == '\'' && after == '\''))
+			{
+				if (!expanded.empty() && expanded.back() == before)
+				{
+					expanded.pop_back();
+				}
+				++tokenEnd;
+			}
+		}
+
+		expanded += *replacement;
+		pos = tokenEnd;
+	}
+
+	return expanded;
+}
 
 ExternalToolsPtr ExternalTools::c_ExternalToolsPtr;
 

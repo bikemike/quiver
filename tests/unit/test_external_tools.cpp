@@ -7,6 +7,33 @@
 #include <cstring>
 #include <vector>
 
+namespace
+{
+    std::vector<std::string> ParseShellCommand(const std::string& command)
+    {
+        gint argc = 0;
+        gchar** argv = nullptr;
+        GError* error = nullptr;
+        if (g_shell_parse_argv(command.c_str(), &argc, &argv, &error) == FALSE)
+        {
+            const std::string message = error != nullptr ? error->message : "unknown error";
+            if (error != nullptr)
+            {
+                g_error_free(error);
+            }
+            FAIL("g_shell_parse_argv failed for '" << command << "': " << message);
+        }
+
+        std::vector<std::string> arguments;
+        for (gint i = 0; i < argc; ++i)
+        {
+            arguments.push_back(argv[i]);
+        }
+        g_strfreev(argv);
+        return arguments;
+    }
+}
+
 struct TestExternalToolsFixture {
     char m_tmpPath[256];
 
@@ -213,6 +240,67 @@ TEST_CASE_METHOD(TestExternalToolsFixture, "ExternalTools CRUD and Ordering", "[
         const ExternalTool *cleared_tool = reloaded->GetExternalTool(id);
         REQUIRE(cleared_tool != nullptr);
         REQUIRE(cleared_tool->GetShortcut() == "");
+    }
+}
+
+TEST_CASE("ExternalTool command placeholder expansion", "[unit][tools][fast]")
+{
+    const std::string file = "/tmp/Photos From Trip/photo one.jpg";
+    const std::string directory = "/tmp/Photos From Trip";
+    const std::vector<std::string> files{file};
+    const std::vector<std::string> directories{directory};
+
+    SECTION("Bare and quoted placeholders produce identical arguments")
+    {
+        const std::vector<std::string> expected{"tool", file, directory};
+
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool %f %d", files, directories)) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool \"%f\" \"%d\"", files, directories)) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool '%f' '%d'", files, directories)) == expected);
+    }
+
+    SECTION("Quoted placeholders embedded in an argument work too")
+    {
+        const std::vector<std::string> expected{"tool", "--file=" + file};
+
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool --file=\"%f\"", files, directories)) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool --file='%f'", files, directories)) == expected);
+    }
+
+    SECTION("Multiple files with spaces are passed as separate arguments")
+    {
+        const std::string secondFile = "/tmp/Another Folder/photo two.jpg";
+        const std::string secondDirectory = "/tmp/Another Folder";
+        const std::vector<std::string> multipleFiles{file, secondFile};
+        const std::vector<std::string> multipleDirectories{directory, secondDirectory};
+        const std::vector<std::string> expected{"tool", file, secondFile, directory, secondDirectory};
+
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool %f %d", multipleFiles, multipleDirectories)) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool \"%f\" \"%d\"", multipleFiles, multipleDirectories)) == expected);
+    }
+
+    SECTION("Shell metacharacters in paths stay literal")
+    {
+        const std::string trickyPath = "/tmp/It's $HOME `date` \"quote\".jpg";
+        const std::vector<std::string> expected{"tool", trickyPath};
+
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool %f", {trickyPath}, {trickyPath})) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool \"%f\"", {trickyPath}, {trickyPath})) == expected);
+    }
+
+    SECTION("Placeholder-like text in a path is not expanded again")
+    {
+        const std::string trickyFile = "/tmp/%d folder/100%.jpg";
+        const std::vector<std::string> expected{"tool", trickyFile};
+
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool %f", {trickyFile}, {"unused"})) == expected);
+    }
+
+    SECTION("Repeated placeholders are all expanded")
+    {
+        const std::vector<std::string> expected{"tool", file, directory, file};
+
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool %f %d %f", files, directories)) == expected);
     }
 }
 

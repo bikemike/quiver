@@ -115,11 +115,15 @@ When configuring a command line for an external tool, the following tokens are s
 
 | Token | Description | Example Replacement |
 | :--- | :--- | :--- |
-| `%f` | Absolute path(s) to the selected file(s) | `"/home/user/Pictures/photo.jpg"` |
-| `%d` | Directory path(s) of the selected file(s) | `"/home/user/Pictures"` |
+| `%f` | Absolute path(s) to the selected file(s) | `'/home/user/Pictures/photo.jpg'` |
+| `%d` | Directory path(s) of the selected file(s) | `'/home/user/Pictures'` |
+
+Paths are shell-quoted automatically, so `%f`, `"%f"`, and `'%f'` are all equivalent. Quoting is optional and does not need to match the examples. `%f` is already the absolute filesystem path.
+
+To reveal a file in GNOME Files/Nautilus, use `nautilus --select %f`. Plain `nautilus %f` may open the containing folder without selecting the file.
 
 - **Command supports multiple files**:
-  - When checked, all selected files are passed into a single execution (e.g. `my_script "%f"` expands to `my_script "photo1.jpg" "photo2.jpg"`).
+  - When checked, all selected files are passed into a single execution (e.g. `my_script %f` expands to `my_script 'photo1.jpg' 'photo2.jpg'`).
   - When unchecked, the command is executed once for each selected file in sequence.
 
 ### Task Manager & Background Execution
