@@ -217,6 +217,7 @@ void Statusbar::PopText()
 void Statusbar::SetText()
 {
 	GFileInfo* info = m_StatusbarImplPtr->m_CurrentQuiverFile.GetFileInfo();
+	const std::string fileName = m_StatusbarImplPtr->m_CurrentQuiverFile.GetFileName();
 
 	if (NULL != info)
 	{
@@ -251,21 +252,27 @@ void Statusbar::SetText()
 			bytes /= 1024 * 1024 * 1024 * 1024ULL;
 		}
 	
-		const char* display_name = g_file_info_get_display_name(info);
+		const char* displayName = g_file_info_get_display_name(info);
+		const char* safeName = (NULL != displayName && '\0' != *displayName)
+			? displayName : fileName.c_str();
 	
 		char status_text[1024];
 		if (bytes > 10)
 		{
-			g_snprintf(status_text,1024,"%s (%.0f%c)",display_name, bytes, unit);
+			g_snprintf(status_text,1024,"%s (%.0f%c)",safeName, bytes, unit);
 		}
 		else
 		{
-			g_snprintf(status_text,1024,"%s (%.1f%c)",display_name, bytes, unit);
+			g_snprintf(status_text,1024,"%s (%.1f%c)",safeName, bytes, unit);
 		}	
 
 		g_object_unref(info);		
 		
 		gtk_label_set_text(GTK_LABEL(m_StatusbarImplPtr->m_pStatusbar), status_text);
+	}
+	else if (!fileName.empty())
+	{
+		gtk_label_set_text(GTK_LABEL(m_StatusbarImplPtr->m_pStatusbar), fileName.c_str());
 	}
 	else
 	{

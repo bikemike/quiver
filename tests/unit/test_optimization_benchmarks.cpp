@@ -274,3 +274,18 @@ TEST_CASE("Statusbar: Load time displays correctly for preloaded and non-preload
     g_free(imageUri);
     g_free(videoUri);
 }
+
+TEST_CASE("Statusbar shows file name when file info is unavailable", "[unit][statusbar]")
+{
+    REQUIRE_DISPLAY();
+
+    Statusbar statusbar;
+    QuiverFile qf("file:///nonexistent/quiver-statusbar-fallback.jpg");
+    statusbar.SetQuiverFile(qf);
+
+    GtkWidget* label = gtk_widget_get_first_child(statusbar.GetWidget());
+    REQUIRE(label != nullptr);
+    const char* text = gtk_label_get_text(GTK_LABEL(label));
+    REQUIRE(text != nullptr);
+    CHECK(std::string(text) == "quiver-statusbar-fallback.jpg");
+}
