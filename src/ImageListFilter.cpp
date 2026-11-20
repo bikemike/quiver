@@ -352,6 +352,7 @@ void ImageListFilter::HandleItemAdded(ImageListEventPtr event)
 		const bool bVisible = ImageListFilterMatch(m_pred,
 			SourceGet(event->GetIndex()));
 		m_bMapValid = false;
+		(void)ResolveViewIndex();
 		if (bVisible)
 		{
 			MapPosOfSource(event->GetIndex(), iPos);
