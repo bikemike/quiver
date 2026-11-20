@@ -226,8 +226,8 @@ void ShortcutManager::RegisterDefaultActions()
         {"<Control>s"}, {"<Control>s"}, false
     });
     m_actions.push_back({
-        "SaveAs", "File & Window", "Save As",
-        "Save a copy of the image under a new name",
+        "SaveAs", "File & Window", "Save As JPEG...",
+        "Save a JPEG copy of the image under a new name",
         {}, {}, false
     });
     m_actions.push_back({

@@ -56,13 +56,20 @@ static int jpeg_apply_exif_metadata(const char* pPath,
 		const std::shared_ptr<Exiv2::ExifData>& pExifData,
 		const std::shared_ptr<const Exiv2::ExifData>& pExifDataOriginal);
 
-static int save_jpeg_file(std::string filename, GdkTexture* texture,
+static int save_jpeg_texture_file(std::string destFilename, GdkTexture* texture,
+		std::shared_ptr<Exiv2::ExifData> exifData,
+		std::shared_ptr<const Exiv2::ExifData> exifDataOriginal,
+		IImageSaver::ImageSaveProgressCallback callback, void* user_data);
+
+static int save_jpeg_file(std::string filename, std::string destFilename, bool bReplaceSource,
+		GdkTexture* texture,
 		std::shared_ptr<Exiv2::ExifData> exifData,
 		std::shared_ptr<const Exiv2::ExifData> exifDataOriginal,
 		IImageSaver::ImageSaveProgressCallback callback, void* user_data);
 
 #if HAVE_GDK_PIXBUF
-static int save_jpeg_file_pixbuf(std::string filename, GdkPixbuf* pixbuf,
+static int save_jpeg_file_pixbuf(std::string filename, std::string destFilename, bool bReplaceSource,
+		GdkPixbuf* pixbuf,
 		std::shared_ptr<Exiv2::ExifData> exifData,
 		std::shared_ptr<const Exiv2::ExifData> exifDataOriginal,
 		IImageSaver::ImageSaveProgressCallback callback, void* user_data);
@@ -75,17 +82,30 @@ bool ImageSaverJPEG::SaveImage(QuiverFile quiverFile,
 {
 	std::shared_ptr<Exiv2::ExifData> exifData = quiverFile.GetExifData();
 	std::shared_ptr<const Exiv2::ExifData> exifDataOriginal = quiverFile.GetExifDataOriginal();
-	int rval = save_jpeg_file(quiverFile.GetURI(), texture, exifData, exifDataOriginal, cb, user_data);
+	int rval = save_jpeg_file(quiverFile.GetURI(), quiverFile.GetURI(), true, texture, exifData, exifDataOriginal, cb, user_data);
 	quiverFile.Reload();
 	return (0 == rval);
 }
 
-bool ImageSaverJPEG::SaveImageAs(QuiverFile quiverFile, std::string strFileName, 
+bool ImageSaverJPEG::SaveImageAs(QuiverFile quiverFile, std::string strFileName,
 			GdkTexture *texture /* = NULL */,
 			ImageSaveProgressCallback cb /* = NULL */,
 			void* user_data /*= NULL*/)
-{ (void)quiverFile; (void)strFileName;  (void)texture;  (void)cb;  (void)user_data; 
-	return true;
+{
+	std::shared_ptr<Exiv2::ExifData> exifData = quiverFile.GetExifData();
+	std::shared_ptr<const Exiv2::ExifData> exifDataOriginal = quiverFile.GetExifDataOriginal();
+	int rval = -1;
+	if (NULL == texture && 0 == g_strcmp0(quiverFile.GetMimeType(), "image/jpeg"))
+	{
+		rval = save_jpeg_file(quiverFile.GetURI(), strFileName, false, NULL,
+			exifData, exifDataOriginal, cb, user_data);
+	}
+	else if (NULL != texture)
+	{
+		std::shared_ptr<const Exiv2::ExifData> noOriginal;
+		rval = save_jpeg_texture_file(strFileName, texture, exifData, noOriginal, cb, user_data);
+	}
+	return (0 == rval);
 }
 
 #if HAVE_GDK_PIXBUF
@@ -96,20 +116,45 @@ bool ImageSaverJPEG::SaveImage(QuiverFile quiverFile,
 {
 	std::shared_ptr<Exiv2::ExifData> exifData = quiverFile.GetExifData();
 	std::shared_ptr<const Exiv2::ExifData> exifDataOriginal = quiverFile.GetExifDataOriginal();
-	int rval = save_jpeg_file_pixbuf(quiverFile.GetURI(), pixbuf, exifData, exifDataOriginal, cb, user_data);
+	int rval = save_jpeg_file_pixbuf(quiverFile.GetURI(), quiverFile.GetURI(), true, pixbuf, exifData, exifDataOriginal, cb, user_data);
 	quiverFile.Reload();
 	return (0 == rval);
 }
 
-bool ImageSaverJPEG::SaveImageAs(QuiverFile quiverFile, std::string strFileName, 
+bool ImageSaverJPEG::SaveImageAs(QuiverFile quiverFile, std::string strFileName,
 			GdkPixbuf *pixbuf,
 			ImageSaveProgressCallback cb /* = NULL */,
 			void* user_data /*= NULL*/)
-{ (void)quiverFile; (void)strFileName;  (void)pixbuf;  (void)cb;  (void)user_data; 
-	return true;
+{
+	std::shared_ptr<Exiv2::ExifData> exifData = quiverFile.GetExifData();
+	std::shared_ptr<const Exiv2::ExifData> exifDataOriginal = quiverFile.GetExifDataOriginal();
+	int rval = -1;
+	if (NULL == pixbuf && 0 == g_strcmp0(quiverFile.GetMimeType(), "image/jpeg"))
+	{
+		rval = save_jpeg_file(quiverFile.GetURI(), strFileName, false, NULL,
+			exifData, exifDataOriginal, cb, user_data);
+	}
+	else if (NULL != pixbuf)
+	{
+		std::shared_ptr<const Exiv2::ExifData> noOriginal;
+		rval = save_jpeg_file_pixbuf(quiverFile.GetURI(), strFileName, false, pixbuf,
+			exifData, noOriginal, cb, user_data);
+	}
+	return (0 == rval);
 }
 #endif
 
+
+static bool is_jpeg_destination(const std::string& filename)
+{
+	const char* dot = strrchr(filename.c_str(), '.');
+	if (NULL == dot)
+	{
+		return false;
+	}
+	return (0 == g_ascii_strcasecmp(dot, ".jpg")) ||
+		(0 == g_ascii_strcasecmp(dot, ".jpeg"));
+}
 
 ImageSaveManager::ImageSaveManager()
 {
@@ -162,7 +207,14 @@ bool ImageSaveManager::SaveImageAs(QuiverFile quiverFile, std::string strFileNam
 { (void)cb;  (void)user_data; 
 	bool bRetVal = false;
 	ImageSaverMap::iterator itr;
-	itr = m_mapImageSavers.find(quiverFile.GetMimeType());
+	if (is_jpeg_destination(strFileName))
+	{
+		itr = m_mapImageSavers.find("image/jpeg");
+	}
+	else
+	{
+		itr = m_mapImageSavers.find(quiverFile.GetMimeType());
+	}
 	if (m_mapImageSavers.end() != itr)
 	{
 		// found the mime type
@@ -195,7 +247,14 @@ bool ImageSaveManager::SaveImageAs(QuiverFile quiverFile, std::string strFileNam
 { (void)cb;  (void)user_data; 
 	bool bRetVal = false;
 	ImageSaverMap::iterator itr;
-	itr = m_mapImageSavers.find(quiverFile.GetMimeType());
+	if (is_jpeg_destination(strFileName))
+	{
+		itr = m_mapImageSavers.find("image/jpeg");
+	}
+	else
+	{
+		itr = m_mapImageSavers.find(quiverFile.GetMimeType());
+	}
 	if (m_mapImageSavers.end() != itr)
 	{
 		// found the mime type
@@ -348,7 +407,106 @@ static int jpeg_apply_exif_metadata(const char* pPath,
 	return rc;
 }
 
-static int save_jpeg_file(std::string filename, GdkTexture* texture,
+static int save_jpeg_texture_file(std::string destFilename, GdkTexture* texture,
+		std::shared_ptr<Exiv2::ExifData> exifData,
+		std::shared_ptr<const Exiv2::ExifData> exifDataOriginal,
+		IImageSaver::ImageSaveProgressCallback callback, void* user_data)
+{
+	(void)callback;
+	(void)user_data;
+	if (NULL == texture)
+	{
+		return -1;
+	}
+
+	GError* error = NULL;
+	gchar* name_used = NULL;
+	gint fhandle = g_file_open_tmp("quiver_jpeg.XXXXXX", &name_used, &error);
+	if (NULL != error)
+	{
+		g_error_free(error);
+		return -1;
+	}
+	if (-1 == fhandle)
+	{
+		return -1;
+	}
+	close(fhandle);
+
+	std::string strTmpFile = name_used;
+	g_free(name_used);
+
+	GFile* goutfile = g_file_new_for_path(strTmpFile.c_str());
+	GFile* destfile = g_file_new_for_path(destFilename.c_str());
+	GOutputStream* out = G_OUTPUT_STREAM(g_file_replace(goutfile, NULL, FALSE,
+		G_FILE_CREATE_PRIVATE, NULL, NULL));
+	if (NULL == out)
+	{
+		g_object_unref(goutfile);
+		g_object_unref(destfile);
+		return -1;
+	}
+
+	struct jpeg_compress_struct dst;
+	struct jpeg_error_mgr jerr;
+	dst.err = jpeg_std_error(&jerr);
+	jpeg_create_compress(&dst);
+	jpeg_gio_dest(&dst, out);
+
+	const int width = gdk_texture_get_width(texture);
+	const int height = gdk_texture_get_height(texture);
+	dst.image_width = width;
+	dst.image_height = height;
+	dst.input_components = 3;
+	dst.in_color_space = JCS_RGB;
+	jpeg_set_defaults(&dst);
+	jpeg_set_quality(&dst, 90, TRUE);
+	jpeg_start_compress(&dst, TRUE);
+
+	std::vector<guchar> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+	GdkTextureDownloader* dl = gdk_texture_downloader_new(texture);
+	gdk_texture_downloader_set_format(dl, GDK_MEMORY_R8G8B8A8);
+	gdk_texture_downloader_download_into(dl, rgba.data(), width * 4);
+	gdk_texture_downloader_free(dl);
+
+	std::vector<JSAMPLE> row_buffer(static_cast<size_t>(width) * 3);
+	JSAMPROW row_pointer[1] = { row_buffer.data() };
+	while (dst.next_scanline < dst.image_height)
+	{
+		const guchar* src_row = &rgba[static_cast<size_t>(dst.next_scanline) * static_cast<size_t>(width) * 4];
+		for (int x = 0; x < width; ++x)
+		{
+			row_buffer[static_cast<size_t>(x) * 3 + 0] = src_row[static_cast<size_t>(x) * 4 + 0];
+			row_buffer[static_cast<size_t>(x) * 3 + 1] = src_row[static_cast<size_t>(x) * 4 + 1];
+			row_buffer[static_cast<size_t>(x) * 3 + 2] = src_row[static_cast<size_t>(x) * 4 + 2];
+		}
+		jpeg_write_scanlines(&dst, row_pointer, 1);
+	}
+
+	jpeg_finish_compress(&dst);
+	jpeg_destroy_compress(&dst);
+	g_object_unref(out);
+
+	int rc = 0;
+	if (0 != jpeg_apply_exif_metadata(strTmpFile.c_str(), exifData, exifDataOriginal))
+	{
+		rc = -1;
+	}
+
+	if (!g_file_move(goutfile, destfile,
+		(GFileCopyFlags)(G_FILE_COPY_OVERWRITE | G_FILE_COPY_ALL_METADATA),
+		NULL, NULL, NULL, NULL))
+	{
+		rc = -1;
+	}
+
+	g_object_unref(goutfile);
+	g_object_unref(destfile);
+	return rc;
+}
+
+static int save_jpeg_file(std::string filename, std::string destFilename, bool bReplaceSource,
+		GdkTexture* texture,
 		std::shared_ptr<Exiv2::ExifData> exifData,
 		std::shared_ptr<const Exiv2::ExifData> exifDataOriginal,
 		IImageSaver::ImageSaveProgressCallback callback, void* user_data)
@@ -535,36 +693,33 @@ static int save_jpeg_file(std::string filename, GdkTexture* texture,
 		rc = -1;
 	}
 
-	/* g_file_replace() created the temp with G_FILE_CREATE_PRIVATE (0600) and
-	 * the move below applies the source file's permissions to the target, so an
-	 * overwrite would quietly strip the original's mode.  Give the temp the
-	 * original's mode first. */
-	GFileInfo* info = g_file_query_info(ginfile,
-			G_FILE_ATTRIBUTE_UNIX_MODE,
-			G_FILE_QUERY_INFO_NONE,
-			NULL,
-			NULL);
-	if (NULL != info)
+	if (bReplaceSource)
 	{
-		if (g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_UNIX_MODE))
+		GFileInfo* info = g_file_query_info(ginfile,
+				G_FILE_ATTRIBUTE_UNIX_MODE,
+				G_FILE_QUERY_INFO_NONE,
+				NULL,
+				NULL);
+		if (NULL != info)
 		{
-			g_chmod(strTmpFile.c_str(),
-					g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_MODE) & 07777);
+			if (g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_UNIX_MODE))
+			{
+				g_chmod(strTmpFile.c_str(),
+						g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_MODE) & 07777);
+			}
+			g_object_unref(info);
 		}
-		g_object_unref(info);
 	}
 
-	// move tmp file to original file name
-	g_file_move(
-			goutfile,
-			ginfile,
-			(GFileCopyFlags)(G_FILE_COPY_OVERWRITE | G_FILE_COPY_ALL_METADATA),
-			NULL,
-			NULL,
-			NULL,
-			NULL);
+	GFile* destfile = bReplaceSource ? static_cast<GFile*>(g_object_ref(ginfile)) : g_file_new_for_path(destFilename.c_str());
+	if (!g_file_move(goutfile, destfile,
+		(GFileCopyFlags)(G_FILE_COPY_OVERWRITE | G_FILE_COPY_ALL_METADATA),
+		NULL, NULL, NULL, NULL))
+	{
+		rc = -1;
+	}
 
-
+	g_object_unref(destfile);
 	g_object_unref(ginfile);
 	g_object_unref(goutfile);
 
@@ -572,7 +727,8 @@ static int save_jpeg_file(std::string filename, GdkTexture* texture,
 }
 
 #if HAVE_GDK_PIXBUF
-static int save_jpeg_file_pixbuf(std::string filename, GdkPixbuf* pixbuf,
+static int save_jpeg_file_pixbuf(std::string filename, std::string destFilename, bool bReplaceSource,
+		GdkPixbuf* pixbuf,
 		std::shared_ptr<Exiv2::ExifData> exifData,
 		std::shared_ptr<const Exiv2::ExifData> exifDataOriginal,
 		IImageSaver::ImageSaveProgressCallback callback, void* user_data)
@@ -590,11 +746,11 @@ static int save_jpeg_file_pixbuf(std::string filename, GdkPixbuf* pixbuf,
 			gdk_pixbuf_get_rowstride(pixbuf));
 		g_bytes_unref(bytes);
 
-		int rval = save_jpeg_file(filename, tex, exifData, exifDataOriginal, callback, user_data);
+		int rval = save_jpeg_file(filename, destFilename, bReplaceSource, tex, exifData, exifDataOriginal, callback, user_data);
 		g_object_unref(tex);
 		return rval;
 	}
-	return save_jpeg_file(filename, static_cast<GdkTexture*>(NULL), exifData, exifDataOriginal, callback, user_data);
+	return save_jpeg_file(filename, destFilename, bReplaceSource, static_cast<GdkTexture*>(NULL), exifData, exifDataOriginal, callback, user_data);
 }
 #endif
 

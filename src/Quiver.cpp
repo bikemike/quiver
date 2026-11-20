@@ -183,7 +183,7 @@ public:
 	void LoadExternalTools();
 	
 	void Save();
-	void SaveAs();
+	bool SaveAs();
 	/* Save the current (modified) file, either silently or via a prompt,
 	 * depending on the "ask"/"always" preference.  When bAllowCancel is true
 	 * (called from the close path) a Cancel button is included and returns
@@ -1411,9 +1411,15 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 
 	PreferencesPtr prefsPtr = Preferences::GetInstance();
 	const std::string mode = prefsPtr->GetString(QUIVER_PREFS_APP, QUIVER_PREFS_SAVE_ON_NAVIGATE, "ask");
-	if (mode == "always")
+	const bool bSaveSupported = ImageSaveManager::GetInstance()->IsFormatSupported(
+		m_CurrentQuiverFile.GetMimeType());
+	if (mode == "always" && bSaveSupported)
 	{
 		Save();
+		return true;
+	}
+	if (mode == "always")
+	{
 		return true;
 	}
 
@@ -1421,13 +1427,16 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 	 * because GtkAlertDialog in this GTK version lacks extra_child. */
 
 	struct PromptData {
-		gint response; /* -1 = waiting, 0 = save, 1 = discard, 2 = cancel */
+		gint response; /* -1 = waiting, 0 = save, 1 = discard, 2 = cancel, 3 = save as */
 		gboolean neverAsk;
 		gboolean bAllowCancel;
+		gboolean bSaveSupported;
 		GMainLoop *loop;
+		QuiverImpl *impl;
 	};
 
-	PromptData data = { -1, FALSE, bAllowCancel ? TRUE : FALSE, g_main_loop_new(NULL, FALSE) };
+	PromptData data = { -1, FALSE, bAllowCancel ? TRUE : FALSE,
+		bSaveSupported ? TRUE : FALSE, g_main_loop_new(NULL, FALSE), this };
 
 	/* Make sure the mouse cursor is visible and not idle-hidden, even in fullscreen. */
 	if (m_ViewerPtr)
@@ -1453,19 +1462,23 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 	gtk_widget_set_margin_bottom(vbox, 18);
 	gtk_window_set_child(GTK_WINDOW(dlg), vbox);
 
-	GtkWidget *label = gtk_label_new(
-		_("This image has unsaved changes.\nDo you want to save your changes?"));
+	GtkWidget *label = gtk_label_new(bSaveSupported ?
+		_("This image has unsaved changes.\nDo you want to save your changes?") :
+		_("This image format cannot be saved in place.\nSave a JPEG copy instead?"));
 	gtk_label_set_wrap(GTK_LABEL(label), TRUE);
 	gtk_box_append(GTK_BOX(vbox), label);
 
-	GtkWidget *check = gtk_check_button_new_with_label(
-		_("Always save automatically - don't ask again"));
-	g_signal_connect(check, "toggled",
-		G_CALLBACK(+[](GtkCheckButton *btn, gpointer ud) {
-			auto *d = static_cast<PromptData*>(ud);
-			d->neverAsk = gtk_check_button_get_active(btn) ? TRUE : FALSE;
-		}), &data);
-	gtk_box_append(GTK_BOX(vbox), check);
+	if (bSaveSupported)
+	{
+		GtkWidget *check = gtk_check_button_new_with_label(
+			_("Always save automatically - don't ask again"));
+		g_signal_connect(check, "toggled",
+			G_CALLBACK(+[](GtkCheckButton *btn, gpointer ud) {
+				auto *d = static_cast<PromptData*>(ud);
+				d->neverAsk = gtk_check_button_get_active(btn) ? TRUE : FALSE;
+			}), &data);
+		gtk_box_append(GTK_BOX(vbox), check);
+	}
 
 	GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_halign(hbox, GTK_ALIGN_END);
@@ -1493,13 +1506,22 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 		}), &data);
 	gtk_box_append(GTK_BOX(hbox), btnDiscard);
 
-	GtkWidget *btnSave = gtk_button_new_with_label(_("Save"));
+	GtkWidget *btnSave = gtk_button_new_with_label(bSaveSupported ? _("Save") : _("Save As JPEG..."));
 	gtk_widget_add_css_class(btnSave, "suggested-action");
-	g_signal_connect(btnSave, "clicked",
+		g_signal_connect(btnSave, "clicked",
 		G_CALLBACK(+[](GtkButton *, gpointer ud) {
 			auto *d = static_cast<PromptData*>(ud);
-			d->response = 0;
-			g_main_loop_quit(d->loop);
+			if (d->bSaveSupported)
+			{
+				d->response = 0;
+				g_main_loop_quit(d->loop);
+				return;
+			}
+			if (d->impl->SaveAs())
+			{
+				d->response = 3;
+				g_main_loop_quit(d->loop);
+			}
 		}), &data);
 	gtk_box_append(GTK_BOX(hbox), btnSave);
 
@@ -1555,6 +1577,10 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 	{
 		Save();
 	}
+	else if (response == 3)
+	{
+		return true;
+	}
 	else if (response == 1)
 	{
 		/* Discard: revert modifications by reloading original file info from disk. */
@@ -1573,11 +1599,33 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 	return true;
 }
 
-void QuiverImpl::SaveAs()
+bool QuiverImpl::SaveAs()
 {
+	const gchar* currentUriPtr = m_CurrentQuiverFile.GetURI();
+	if (NULL == currentUriPtr)
+	{
+		return false;
+	}
+	const std::string currentUri = currentUriPtr;
+
 	GtkFileDialog* dialog = gtk_file_dialog_new();
-	gtk_file_dialog_set_title(dialog, "Save As");
-	gtk_file_dialog_set_initial_name(dialog, m_CurrentQuiverFile.GetFileName().c_str());
+	gtk_file_dialog_set_title(dialog, "Save As JPEG");
+	GFile* currentFile = g_file_new_for_uri(currentUri.c_str());
+	GFile* parentFolder = g_file_get_parent(currentFile);
+	if (NULL != parentFolder)
+	{
+		gtk_file_dialog_set_initial_folder(dialog, parentFolder);
+		g_object_unref(parentFolder);
+	}
+	g_object_unref(currentFile);
+	std::string initialName = m_CurrentQuiverFile.GetFileName();
+	const size_t dot = initialName.rfind('.');
+	if (std::string::npos != dot && 0 != dot)
+	{
+		initialName.erase(dot);
+	}
+	initialName += ".jpg";
+	gtk_file_dialog_set_initial_name(dialog, initialName.c_str());
 
 	GMainLoop *loop = g_main_loop_new(NULL, FALSE);
 	GFile *result_file = NULL;
@@ -1596,15 +1644,60 @@ void QuiverImpl::SaveAs()
 	g_main_loop_run(loop);
 	g_main_loop_unref(loop);
 
+	bool bSuccess = false;
 	if (result_file)
 	{
 		char* filename = g_file_get_path(result_file);
-		ImageSaveManager::GetInstance()->SaveImageAs(m_CurrentQuiverFile, filename);
-		g_free(filename);
+		if (NULL != filename)
+		{
+			GdkTexture* texture = NULL;
+			if (0 != g_strcmp0(m_CurrentQuiverFile.GetMimeType(), "image/jpeg"))
+			{
+				GFile* sourceFile = g_file_new_for_uri(currentUri.c_str());
+				GError* error = NULL;
+				texture = ImageDecoder::DecodeFileTexture(sourceFile,
+					m_CurrentQuiverFile.GetMimeType(), NULL, &error);
+				g_object_unref(sourceFile);
+				if (NULL != error)
+				{
+					g_error_free(error);
+				}
+			}
+
+			bSuccess = ImageSaveManager::GetInstance()->SaveImageAs(
+				m_CurrentQuiverFile, filename, texture);
+			if (NULL != texture)
+			{
+				g_object_unref(texture);
+			}
+			if (bSuccess)
+			{
+				QuiverFileOps::UndoStackDropRotate(currentUri.c_str());
+				m_CurrentQuiverFile.Reload();
+				IImageListViewPtr activeList = GetActiveImageListView();
+				if (activeList)
+				{
+					for (unsigned int i = 0; i < activeList->GetSize(); ++i)
+					{
+						if (activeList->Get(i) == m_CurrentQuiverFile)
+						{
+							activeList->EmitItemChangedEvent(i);
+							break;
+						}
+					}
+				}
+			}
+			else
+			{
+				ShowHUDToast("Failed to save JPEG copy", "dialog-warning-symbolic");
+			}
+			g_free(filename);
+		}
 		g_object_unref(result_file);
 	}
 
 	g_object_unref(dialog);
+	return bSuccess;
 }
 
 bool QuiverImpl::CanClose()
@@ -2508,7 +2601,7 @@ void Quiver::ImageChanged()
 			 * was removed. */
 			m_QuiverImplPtr->MaybeSaveModified();
 		}
-		
+
 		m_QuiverImplPtr->m_CurrentQuiverFile = f;
 		
 		{

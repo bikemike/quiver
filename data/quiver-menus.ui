@@ -172,6 +172,14 @@
       </submenu>
     </section>
 
+    <section>
+      <item>
+        <attribute name="label">_Save As JPEG...</attribute>
+        <attribute name="action">quiver.SaveAs</attribute>
+        <attribute name="location">viewer-image</attribute>
+      </item>
+    </section>
+
     <!-- ============ Zoom / Rotate rows (custom widgets, one section) =====
          Both inline rows live in a single section so GtkPopoverMenu draws no
          separator between them.  Their per-file-type "location" attributes are

@@ -251,6 +251,83 @@ TEST_CASE("libjpeg and ImageSaveManager Integration", "[lib][libjpeg]")
         g_free(tmpUri);
     }
 
+    SECTION("Saving a JPEG copy via ImageSaveManager")
+    {
+        const std::string sampleJpg = QuiverTest_GetImagesDir() + "/sample_4k.jpg";
+        gchar* sourceUri = g_filename_to_uri(sampleJpg.c_str(), NULL, NULL);
+        REQUIRE(sourceUri != NULL);
+
+        gchar* destPath = NULL;
+        const int fd = g_file_open_tmp("quiver_save_as_XXXXXX.jpg", &destPath, NULL);
+        REQUIRE(fd >= 0);
+        close(fd);
+
+        QuiverFile qf(sourceUri);
+        const bool saved = sm->SaveImageAs(qf, destPath, nullptr, nullptr, nullptr);
+        REQUIRE(saved);
+
+        FILE* fp = fopen(destPath, "rb");
+        REQUIRE(fp != nullptr);
+        struct jpeg_decompress_struct cinfo;
+        struct jpeg_error_mgr jerr;
+        cinfo.err = jpeg_std_error(&jerr);
+        jpeg_create_decompress(&cinfo);
+        jpeg_stdio_src(&cinfo, fp);
+        REQUIRE(jpeg_read_header(&cinfo, TRUE) == JPEG_HEADER_OK);
+        REQUIRE(cinfo.image_width == static_cast<JDIMENSION>(qf.GetWidth()));
+        REQUIRE(cinfo.image_height == static_cast<JDIMENSION>(qf.GetHeight()));
+        jpeg_destroy_decompress(&cinfo);
+        fclose(fp);
+
+        g_unlink(destPath);
+        g_free(destPath);
+        g_free(sourceUri);
+    }
+
+    SECTION("Saving a texture as a JPEG copy via ImageSaveManager")
+    {
+        const std::string sampleJpg = QuiverTest_GetImagesDir() + "/sample_4k.jpg";
+        gchar* sourceUri = g_filename_to_uri(sampleJpg.c_str(), NULL, NULL);
+        REQUIRE(sourceUri != NULL);
+
+        gchar* destPath = NULL;
+        const int fd = g_file_open_tmp("quiver_save_as_XXXXXX.jpg", &destPath, NULL);
+        REQUIRE(fd >= 0);
+        close(fd);
+
+        std::vector<guint8> pixels(120 * 80 * 4, 0);
+        for (size_t i = 0; i < 120 * 80; ++i) {
+            pixels[i * 4 + 1] = 255;
+            pixels[i * 4 + 3] = 255;
+        }
+        GBytes* bytes = g_bytes_new(pixels.data(), pixels.size());
+        GdkTexture* tex = gdk_memory_texture_new(120, 80, GDK_MEMORY_R8G8B8A8, bytes, 120 * 4);
+        g_bytes_unref(bytes);
+        REQUIRE(tex != nullptr);
+
+        QuiverFile qf(sourceUri);
+        const bool saved = sm->SaveImageAs(qf, destPath, tex, nullptr, nullptr);
+        REQUIRE(saved);
+
+        FILE* fp = fopen(destPath, "rb");
+        REQUIRE(fp != nullptr);
+        struct jpeg_decompress_struct cinfo;
+        struct jpeg_error_mgr jerr;
+        cinfo.err = jpeg_std_error(&jerr);
+        jpeg_create_decompress(&cinfo);
+        jpeg_stdio_src(&cinfo, fp);
+        REQUIRE(jpeg_read_header(&cinfo, TRUE) == JPEG_HEADER_OK);
+        REQUIRE(cinfo.image_width == 120);
+        REQUIRE(cinfo.image_height == 80);
+        jpeg_destroy_decompress(&cinfo);
+        fclose(fp);
+
+        g_object_unref(tex);
+        g_unlink(destPath);
+        g_free(destPath);
+        g_free(sourceUri);
+    }
+
 #if HAVE_GDK_PIXBUF
     SECTION("Saving pixbuf as JPEG in-place via ImageSaveManager")
     {
