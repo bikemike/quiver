@@ -29,7 +29,6 @@
 #include <map>
 #include <cmath>
 #include <atomic>
-#include <cstdio>
 #include <mutex>
 #include <boost/algorithm/string.hpp>
 
@@ -380,6 +379,7 @@ public:
 	int m_iOrientation;
 
 	double m_dLoadTimeSeconds;
+	guint64 m_nReloadGeneration = 0;
 	
 	static ThumbnailCache c_ThumbnailCache;
 	std::map<int,bool> m_mapThumbnailExists;
@@ -825,10 +825,95 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	 * no mtime there is nothing to write, so the flag is the only thing standing
 	 * between a failure and a retry on every repaint.
 	 */
-	if (IsFolder())
-		return NULL;
+	std::string uri;
+	std::string filepath;
+	std::string mimeType;
+	gboolean bHaveFileInfo = FALSE;
+	gint64 fileMtime = 0;
+	goffset fileSize = -1;
+	bool bVideo = false;
+	bool bExifLoaded = false;
+	bool bThumbloadFail = false;
+	guint64 generation = 0;
+	int width = -1;
+	int height = -1;
+	int orientation = 1;
 
-	GFileInfo* gFileInfo = GetFileInfo();
+	{
+		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		if (IsFolder())
+			return NULL;
+
+		GFileInfo* gFileInfo = GetFileInfo();
+		if (NULL != gFileInfo)
+		{
+			bHaveFileInfo = TRUE;
+			fileSize = g_file_info_get_size(gFileInfo);
+			GDateTime* datetime = g_file_info_get_modification_date_time(gFileInfo);
+			if (NULL != datetime)
+			{
+				fileMtime = g_date_time_to_unix(datetime);
+				g_date_time_unref(datetime);
+			}
+		}
+		if (NULL != m_szURI)
+		{
+			uri = m_szURI;
+		}
+		filepath = GetFilePath();
+		const char* mime = GetMimeType();
+		if (NULL != mime)
+		{
+			mimeType = mime;
+		}
+		bVideo = IsVideo();
+		bExifLoaded = (0 != (m_fDataLoaded & QUIVER_FILE_DATA_EXIF));
+		bThumbloadFail = m_bThumbloadFail;
+		generation = m_nReloadGeneration;
+		width = m_iWidth;
+		height = m_iHeight;
+		orientation = m_iOrientation;
+	}
+
+	const char* uriPtr = uri.c_str();
+	const char* mimePtr = mimeType.empty() ? NULL : mimeType.c_str();
+	auto is_current = [this, &uri, generation]() {
+		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		return m_nReloadGeneration == generation && NULL != m_szURI &&
+			0 == g_strcmp0(m_szURI, uri.c_str());
+	};
+	auto set_dimensions = [this, &uri, generation](int w, int h) {
+		if (w <= 0 || h <= 0)
+			return;
+		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		if (m_nReloadGeneration != generation || NULL == m_szURI ||
+			0 != g_strcmp0(m_szURI, uri.c_str()))
+			return;
+		m_iWidth = w;
+		m_iHeight = h;
+	};
+	auto fill_unknown_dimensions = [this, &uri, generation](int w, int h) {
+		if (w <= 0 || h <= 0)
+			return;
+		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		if (m_nReloadGeneration != generation || NULL == m_szURI ||
+			0 != g_strcmp0(m_szURI, uri.c_str()))
+			return;
+		if (-1 == m_iWidth)
+			m_iWidth = w;
+		if (-1 == m_iHeight)
+			m_iHeight = h;
+	};
+	auto fill_unknown_orientation = [this, &uri, generation](int value) {
+		if (value < 1 || value > 8)
+			return;
+		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		if (m_nReloadGeneration != generation || NULL == m_szURI ||
+			0 != g_strcmp0(m_szURI, uri.c_str()))
+			return;
+		if (0 == m_iOrientation)
+			m_iOrientation = value;
+	};
 	gboolean save_thumbnail_to_cache = TRUE;
 	GdkTexture * thumb_texture = NULL;
 
@@ -842,14 +927,14 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 			break;
 		}
 	}
-	thumb_texture = c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->GetTexture(m_szURI);
+	thumb_texture = c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->GetTexture(uriPtr);
 	if (NULL != thumb_texture)
 	{
 		return thumb_texture;
 	}
 
-	gchar* thumb_path = quiver_thumbnail_path_for_uri(m_szURI, thumbSize->name);
-	gchar* legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(m_szURI, thumbSize->name);
+	gchar* thumb_path = quiver_thumbnail_path_for_uri(uriPtr, thumbSize->name);
+	gchar* legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(uriPtr, thumbSize->name);
 	const char* candidate_paths[2] = { thumb_path, legacy_thumb_path };
 	gboolean loaded_from_legacy = FALSE;
 	GError *tmp_error = NULL;
@@ -871,17 +956,8 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 		if (mtime_itr != png_meta.end())
 		{
 			time_t mtime = (time_t)atol(mtime_itr->second.c_str());
-			gint64 tv_sec = 0;
-			if (gFileInfo)
-			{
-				GDateTime* datetime = g_file_info_get_modification_date_time(gFileInfo);
-				if (datetime)
-				{
-					tv_sec = g_date_time_to_unix(datetime);
-					g_date_time_unref(datetime);
-				}
-			}
-			if (tv_sec != mtime)
+			gint64 tv_sec_local = bHaveFileInfo ? fileMtime : 0;
+			if (tv_sec_local != mtime)
 			{
 				valid = false;
 				save_thumbnail_to_cache = TRUE;
@@ -895,10 +971,10 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 		if (valid)
 		{
 			auto size_itr = png_meta.find("Thumb::Size");
-			if (size_itr != png_meta.end() && gFileInfo)
+			if (size_itr != png_meta.end() && bHaveFileInfo)
 			{
 				gint64 thumb_size = g_ascii_strtoll(size_itr->second.c_str(), NULL, 10);
-				gint64 file_size = g_file_info_get_size(gFileInfo);
+				gint64 file_size = fileSize;
 				if (file_size > 0 && thumb_size != file_size)
 				{
 					valid = false;
@@ -913,14 +989,15 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 			if (ori_itr != png_meta.end())
 			{
 				int thumb_ori = atoi(ori_itr->second.c_str());
-				if ((m_fDataLoaded & QUIVER_FILE_DATA_EXIF) && m_iOrientation != 0 && thumb_ori != m_iOrientation)
+				if (bExifLoaded && orientation != 0 && thumb_ori != orientation)
 				{
 					valid = false;
 					save_thumbnail_to_cache = TRUE;
 				}
-				else if (thumb_ori >= 1 && thumb_ori <= 8 && 0 == m_iOrientation)
+				else if (thumb_ori >= 1 && thumb_ori <= 8 && 0 == orientation)
 				{
-					m_iOrientation = thumb_ori;
+					orientation = thumb_ori;
+					fill_unknown_orientation(thumb_ori);
 				}
 			}
 		}
@@ -939,7 +1016,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 			if (-1 == img_width || -1 == img_height)
 			{
-				if (IsVideo())
+				if (bVideo)
 				{
 					valid = false;
 				}
@@ -949,7 +1026,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 			{
 				guint act_width = img_width;
 				guint act_height = img_height;
-				if (4 < m_iOrientation)
+				if (4 < orientation)
 				{
 					std::swap(act_width, act_height);
 				}
@@ -962,13 +1039,11 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 				}
 				else
 				{
-					if (-1 == m_iWidth || -1 == m_iHeight)
+					if (-1 == width || -1 == height)
 					{
-						if (img_width > 0 && img_height > 0)
-						{
-							m_iWidth = img_width;
-							m_iHeight = img_height;
-						}
+						width = img_width;
+						height = img_height;
+						fill_unknown_dimensions(width, height);
 					}
 				}
 			}
@@ -989,23 +1064,14 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 		save_thumbnail_to_cache = TRUE;
 	}
 
-	gint64 tv_sec = 0;
-	if (NULL != gFileInfo)
-	{
-		GDateTime* datetime = g_file_info_get_modification_date_time(gFileInfo);
-		if (NULL != datetime)
-		{
-			tv_sec = g_date_time_to_unix(datetime);
-			g_date_time_unref(datetime);
-		}
-	}
+	gint64 tv_sec = bHaveFileInfo ? fileMtime : 0;
 
 	/* The marker is the authority when the file has an mtime, because it goes
 	 * stale by itself once the file changes.  Without one, fall back to the
 	 * in-memory flag so an undecodable file is not retried on every repaint. */
 	const gboolean bAlreadyFailed = (0 < tv_sec)
-		? quiver_thumbnail_fail_marker_valid(m_szURI, thumbSize->name, tv_sec)
-		: m_bThumbloadFail;
+		? quiver_thumbnail_fail_marker_valid(uriPtr, thumbSize->name, tv_sec)
+		: bThumbloadFail;
 
 	gboolean bSkipGeneration = (NULL == thumb_texture && bAlreadyFailed);
 
@@ -1014,11 +1080,11 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 		if (NULL == thumb_texture)
 		{
 			int size = thumbSize->size;
-			if (IsVideo())
+			if (bVideo)
 			{
 				gint n = 1, d = 1;
 				gint vw = 0, vh = 0;
-				GdkTexture *video_tex = QuiverVideoOps::LoadTexture(m_szURI, &n, &d, -1, size, size, abort_fn, abort_data, &vw, &vh);
+				GdkTexture *video_tex = QuiverVideoOps::LoadTexture(uriPtr, &n, &d, -1, size, size, abort_fn, abort_data, &vw, &vh);
 				if (NULL != video_tex)
 				{
 					/* The texture is already pixel-aspect corrected by the grab,
@@ -1031,11 +1097,9 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 						vw = (gint)tex_width;
 						vh = (gint)tex_height;
 					}
-					{
-						std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-						m_iWidth = vw;
-						m_iHeight = vh;
-					}
+					width = vw;
+					height = vh;
+					set_dimensions(width, height);
 
 					if (tex_width > (guint)size || tex_height > (guint)size)
 					{
@@ -1045,32 +1109,31 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 					}
 					else
 					{
-						save_thumbnail_to_cache = FALSE;
+						/* Video frame grabs are expensive; always cache the
+						 * generated thumbnail even when it already fits the
+						 * requested bucket. */
 						thumb_texture = video_tex;
 					}
 				}
 			}
 			else
 			{
-				GFile* gfile = g_file_new_for_uri(m_szURI);
-				int orig_w = -1, orig_h = -1;
-				if (-1 == m_iWidth || -1 == m_iHeight)
+				GFile* gfile = g_file_new_for_uri(uriPtr);
+				int orig_w = width;
+				int orig_h = height;
+				if (-1 == width || -1 == height)
 				{
-					ImageDecoder::GetDimensions(gfile, GetMimeType(), &orig_w, &orig_h, KnownSize());
+					ImageDecoder::GetDimensions(gfile, mimePtr, &orig_w, &orig_h, fileSize);
 					if (orig_w > 0 && orig_h > 0)
 					{
-						m_iWidth = orig_w;
-						m_iHeight = orig_h;
+						width = orig_w;
+						height = orig_h;
+						set_dimensions(width, height);
 					}
 				}
-				else
-				{
-					orig_w = m_iWidth;
-					orig_h = m_iHeight;
-				}
 
-				thumb_texture = ImageDecoder::DecodeFileTextureAtSize(gfile, GetMimeType(),
-					size, size, NULL, &tmp_error, KnownSize());
+				thumb_texture = ImageDecoder::DecodeFileTextureAtSize(gfile, mimePtr,
+					size, size, NULL, &tmp_error, fileSize);
 				g_object_unref(gfile);
 				if (tmp_error)
 				{
@@ -1085,7 +1148,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 					 * the rotated dimensions, which is how an unrotated thumbnail
 					 * ends up in a portrait frame. */
 					thumb_texture = ImageDecoder::EnsureExifOrientation(thumb_texture,
-						GetOrientation());
+						orientation);
 
 					guint tex_w = gdk_texture_get_width(thumb_texture);
 					guint tex_h = gdk_texture_get_height(thumb_texture);
@@ -1110,7 +1173,6 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 	if (save_thumbnail_to_cache)
 	{
-		std::string filepath = GetFilePath();
 		if ((NULL != base_thumb_dir && NULL != strstr(filepath.c_str(), base_thumb_dir)) ||
 		    (NULL != base_thumb_dir_legacy && NULL != strstr(filepath.c_str(), base_thumb_dir_legacy)))
 		{
@@ -1121,9 +1183,9 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	g_free(base_thumb_dir);
 	g_free(base_thumb_dir_legacy);
 
-	if (NULL != thumb_texture && save_thumbnail_to_cache && gFileInfo)
+	if (NULL != thumb_texture && save_thumbnail_to_cache && bHaveFileInfo && is_current())
 	{
-		SaveThumbnail(thumb_texture, m_szURI, thumb_path, tv_sec, g_file_info_get_size(gFileInfo), GetWidth(), GetHeight(), GetOrientation());
+		SaveThumbnail(thumb_texture, uriPtr, thumb_path, tv_sec, fileSize, width, height, orientation);
 	}
 
 	g_free(thumb_path);
@@ -1131,10 +1193,13 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 	if (NULL != thumb_texture)
 	{
-		c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(m_szURI, thumb_texture);
-		m_mapThumbnailExists[thumbSize->size] = true;
+		if (is_current())
+		{
+			c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(uriPtr, thumb_texture);
+			m_mapThumbnailExists[thumbSize->size] = true;
+		}
 	}
-	else
+	else if (is_current())
 	{
 		if (0 < tv_sec)
 		{
@@ -1142,7 +1207,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 			 * skip above suppresses retries until the file actually changes.
 			 * That is the retry policy; latching the flag as well would make
 			 * the marker pointless. */
-			quiver_thumbnail_write_fail_marker(m_szURI, thumbSize->name, tv_sec);
+			quiver_thumbnail_write_fail_marker(uriPtr, thumbSize->name, tv_sec);
 		}
 		else
 		{
@@ -1208,6 +1273,7 @@ void QuiverFile::QuiverFileImpl::SaveThumbnail(GdkPixbuf* pixbuf, const char* ur
 void QuiverFile::QuiverFileImpl::Reload()
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	++m_nReloadGeneration;
 
 	std::string strURI = m_szURI;
 	
