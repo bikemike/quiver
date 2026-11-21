@@ -509,6 +509,12 @@ bool ImageLoader::LoadQuickPreview()
 		if (m_bQuickPreview && !m_Command.params.no_thumb_preview)
 	{
 		GdkTexture *thumb_tex = NULL;
+		const guint64 generation = m_Command.quiverFile.GetReloadGeneration();
+		const int orientation = m_Command.quiverFile.GetOrientation();
+		auto stamp_changed = [this, generation, orientation]() {
+			return m_Command.quiverFile.GetReloadGeneration() != generation ||
+				m_Command.quiverFile.GetOrientation() != orientation;
+		};
 
 		/* Ask for the size the quick preview is actually drawn at, largest
 		 * first, so a large pane still gets a sharp thumbnail.  Probing 256
@@ -527,6 +533,11 @@ bool ImageLoader::LoadQuickPreview()
 			 * placeholder while the size the cell really wants is decoded.
 			 * Taking that unconditionally would hand the preview a 128 when a
 			 * 512 is sitting on disk, so only accept what is big enough. */
+			if (NULL != cached && stamp_changed())
+			{
+				g_object_unref(cached);
+				cached = NULL;
+			}
 			if (NULL != cached)
 			{
 				guint cached_side = std::max(gdk_texture_get_width(cached),
@@ -553,7 +564,15 @@ bool ImageLoader::LoadQuickPreview()
 			thumb_tex = m_Command.quiverFile.GetThumbnailTexture(size);
 			if (NULL != thumb_tex && m_pThumbnailCache)
 			{
-				m_pThumbnailCache->AddTexture(m_Command.quiverFile.GetURI(), thumb_tex);
+				if (stamp_changed())
+				{
+					g_object_unref(thumb_tex);
+					thumb_tex = NULL;
+				}
+				else
+				{
+					m_pThumbnailCache->AddTexture(m_Command.quiverFile.GetURI(), thumb_tex);
+				}
 			}
 		}
 	

@@ -4890,6 +4890,16 @@ void Browser::BrowserImpl::BrowserThumbLoader::LoadThumbnail(const ThumbLoaderIt
 		if (NULL == f.GetURI())
 			return;
 
+		const std::string uri = f.GetURI();
+		const guint64 generation = f.GetReloadGeneration();
+		const int orientation = f.GetOrientation();
+		auto stamp_changed = [&f, &uri, generation, orientation]() {
+			const gchar* current_uri = f.GetURI();
+			return f.GetReloadGeneration() != generation ||
+				f.GetOrientation() != orientation ||
+				NULL == current_uri || uri != current_uri;
+		};
+
 		/* Square mode center-crops at draw time, but fetch the cell size
 		 * regardless: an earlier version asked for 2x so the crop would
 		 * downscale rather than upscale, which for an ordinary photo bought
@@ -4918,6 +4928,12 @@ void Browser::BrowserImpl::BrowserThumbLoader::LoadThumbnail(const ThumbLoaderIt
 			thumb_height = gdk_texture_get_height(texture);
 			
 			quiver_rect_get_bound_size(uiWidth,uiHeight, &bound_width,&bound_height,FALSE);
+			if (stamp_changed())
+			{
+				g_object_unref(texture);
+				return;
+			}
+
 			if (bound_width > 0 && bound_height > 0 && thumb_width == bound_width && thumb_height == bound_height)
 			{
 				// Cache hit! Thumbnail is already present in cache at the target size.
@@ -4948,7 +4964,12 @@ void Browser::BrowserImpl::BrowserThumbLoader::LoadThumbnail(const ThumbLoaderIt
 			GdkTexture *smaller = f.GetCachedThumbnailAtMost(uiRequestedSize);
 			if (NULL != smaller)
 			{
-				m_pBrowserImpl->m_ThumbnailCache.AddTexture(f.GetURI(), smaller);
+				if (stamp_changed())
+				{
+					g_object_unref(smaller);
+					return;
+				}
+				m_pBrowserImpl->m_ThumbnailCache.AddTexture(uri, smaller);
 				g_object_unref(smaller);
 				InvalidateCell(item.m_ulIndex);
 			}
@@ -4963,6 +4984,12 @@ void Browser::BrowserImpl::BrowserThumbLoader::LoadThumbnail(const ThumbLoaderIt
 			 * log shows near-zero fetch cost while the loader looks stalled. */
 			QuiverMetricTimer t_generate("iconcell", "thumbnail generate");
 			texture = f.GetThumbnailTexture(uiRequestedSize);
+		}
+
+		if (NULL != texture && stamp_changed())
+		{
+			g_object_unref(texture);
+			return;
 		}
 
 		if (NULL != texture)
@@ -4992,7 +5019,12 @@ void Browser::BrowserImpl::BrowserThumbLoader::LoadThumbnail(const ThumbLoaderIt
 
 			if (NULL != texture)
 			{
-				m_pBrowserImpl->m_ThumbnailCache.AddTexture(f.GetURI(), texture);
+				if (stamp_changed())
+				{
+					g_object_unref(texture);
+					return;
+				}
+				m_pBrowserImpl->m_ThumbnailCache.AddTexture(uri, texture);
 				g_object_unref(texture);
 			}
 

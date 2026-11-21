@@ -107,6 +107,7 @@ public:
 	gchar* GetIconName();
 	
 	void Reload();
+	guint64 GetReloadGeneration() const;
 	
 	std::string GetFileName() const;
 	std::string GetFilePath() const;

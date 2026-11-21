@@ -396,3 +396,60 @@ TEST_CASE("QuiverFile saving state and async SaveImageTask", "[unit][file][save_
     g_free(tmpUri);
     g_unlink(tmpPath);
 }
+
+TEST_CASE("QuiverFile thumbnail cache follows orientation changes without an EXIF baseline", "[unit][file][thumbnail]")
+{
+    std::string imagesDir = QuiverTest_GetImagesDir();
+    std::string sampleJpg = imagesDir + "/sample_4k.jpg";
+
+    char tmpPath[] = "/tmp/quiver_test_thumb_ori_XXXXXX.jpg";
+    int fd = g_mkstemp(tmpPath);
+    REQUIRE(fd >= 0);
+    close(fd);
+
+    char* contents = nullptr;
+    gsize length = 0;
+    REQUIRE(g_file_get_contents(sampleJpg.c_str(), &contents, &length, NULL));
+    REQUIRE(g_file_set_contents(tmpPath, contents, length, NULL));
+    g_free(contents);
+
+    auto image = Exiv2::ImageFactory::open(tmpPath);
+    REQUIRE(image.get() != nullptr);
+    image->readMetadata();
+    image->exifData().clear();
+    image->xmpData().clear();
+    image->iptcData().clear();
+    image->writeMetadata();
+
+    gchar* tmpUri = g_filename_to_uri(tmpPath, NULL, NULL);
+    REQUIRE(tmpUri != NULL);
+
+    QuiverFile::ClearThumbnailCache();
+    QuiverFile qf(tmpUri);
+    qf.RemoveCachedThumbnail(-1);
+
+    REQUIRE(qf.GetOrientation() == 1);
+    REQUIRE(qf.GetWidth() > qf.GetHeight());
+
+    GdkTexture* before = qf.GetThumbnailTexture(128);
+    REQUIRE(before != NULL);
+    CHECK(gdk_texture_get_width(before) > gdk_texture_get_height(before));
+    g_object_unref(before);
+
+    const guint64 generation = qf.GetReloadGeneration();
+    REQUIRE(qf.SetOrientation(6));
+    CHECK(qf.GetReloadGeneration() == generation);
+    CHECK(qf.GetOrientation() == 6);
+
+    GdkTexture* after = qf.GetThumbnailTexture(128);
+    REQUIRE(after != NULL);
+    CHECK(gdk_texture_get_width(after) < gdk_texture_get_height(after));
+    g_object_unref(after);
+
+    qf.RemoveCachedThumbnail(-1);
+    qf.Reload();
+    CHECK(qf.GetReloadGeneration() > generation);
+
+    g_free(tmpUri);
+    g_unlink(tmpPath);
+}

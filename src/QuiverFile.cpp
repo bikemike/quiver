@@ -930,7 +930,10 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	thumb_texture = c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->GetTexture(uriPtr);
 	if (NULL != thumb_texture)
 	{
-		return thumb_texture;
+		if (is_current())
+			return thumb_texture;
+		g_object_unref(thumb_texture);
+		thumb_texture = NULL;
 	}
 
 	gchar* thumb_path = quiver_thumbnail_path_for_uri(uriPtr, thumbSize->name);
@@ -1191,13 +1194,16 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	g_free(thumb_path);
 
 
+	if (NULL != thumb_texture && !is_current())
+	{
+		g_object_unref(thumb_texture);
+		thumb_texture = NULL;
+	}
+
 	if (NULL != thumb_texture)
 	{
-		if (is_current())
-		{
-			c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(uriPtr, thumb_texture);
-			m_mapThumbnailExists[thumbSize->size] = true;
-		}
+		c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(uriPtr, thumb_texture);
+		m_mapThumbnailExists[thumbSize->size] = true;
 	}
 	else if (is_current())
 	{
@@ -2114,17 +2120,34 @@ bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pE
 	/* This is the edit/save path: it needs the on-disk snapshot to diff. */
 	LoadExifData(true);
 
+	auto invalidate_orientation_thumbnails = [this]() {
+		// remove cached thumbnails because they are cached
+		// at a certain orientation and that has now changed
+		unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
+		for (unsigned int i = 0 ; i < n_elements; i++)
+		{
+			c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(m_szURI);
+			gchar *thumb_path = quiver_thumbnail_path_for_uri(m_szURI, ThumbnailSizes[i].name);
+			g_remove(thumb_path);
+			g_free(thumb_path);
+			gchar *legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(m_szURI, ThumbnailSizes[i].name);
+			g_remove(legacy_thumb_path);
+			g_free(legacy_thumb_path);
+		}
+	};
+
+	const int iOldOrientation = GetOrientation();
+
 	if (NULL != pExifData.get() && NULL != m_ExifDataOriginal.get())
 	{
 		bModified = !ExifDataEqual(*pExifData, *m_ExifDataOriginal);
-
-		int iOldOrientation = GetOrientation();
 
 		if (bModified)
 		{
 			if (!m_ExifData)
 				MemCounterAdd(g_memLiveExif, 1);
 			m_ExifData = std::make_shared<Exiv2::ExifData>(*pExifData);
+			m_fDataExists = (QuiverDataFlags)(m_fDataExists|QUIVER_FILE_DATA_EXIF);
 
 			// set the modified flag
 			m_fDataModified = (QuiverDataFlags)(m_fDataModified|QUIVER_FILE_DATA_EXIF);
@@ -2143,21 +2166,7 @@ bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pE
 		m_iOrientation = 0;
 
 		if (GetOrientation() != iOldOrientation)
-		{
-			// remove cached thumbnails because they are cached
-			// at a certain orientation and that has now changed
-			unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
-			for (unsigned int i = 0 ; i < n_elements; i++)
-			{
-				c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(m_szURI);
-				gchar *thumb_path = quiver_thumbnail_path_for_uri(m_szURI, ThumbnailSizes[i].name);
-				g_remove(thumb_path);
-				g_free(thumb_path);
-				gchar *legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(m_szURI, ThumbnailSizes[i].name);
-				g_remove(legacy_thumb_path);
-				g_free(legacy_thumb_path);
-			}
-		}
+			invalidate_orientation_thumbnails();
 
 		bSet = true;
 	}
@@ -2166,7 +2175,13 @@ bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pE
 		if (!m_ExifData)
 			MemCounterAdd(g_memLiveExif, 1);
 		m_ExifData = std::make_shared<Exiv2::ExifData>(*pExifData);
+		m_fDataExists = (QuiverDataFlags)(m_fDataExists|QUIVER_FILE_DATA_EXIF);
 		m_fDataModified = (QuiverDataFlags)(m_fDataModified|QUIVER_FILE_DATA_EXIF);
+
+		m_iOrientation = 0;
+		if (GetOrientation() != iOldOrientation)
+			invalidate_orientation_thumbnails();
+
 		bSet = true;
 	}
 	if (bSet)
@@ -2675,6 +2690,12 @@ void QuiverFile::SetHeight(int h)
 void QuiverFile::Reload()
 {
 	m_QuiverFilePtr->Reload();
+}
+
+guint64 QuiverFile::GetReloadGeneration() const
+{
+	std::lock_guard<std::recursive_mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
+	return m_QuiverFilePtr->m_nReloadGeneration;
 }
 
 

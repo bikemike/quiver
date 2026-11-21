@@ -13785,6 +13785,16 @@ void Viewer::ViewerImpl::ViewerThumbLoader::LoadThumbnail(const ThumbLoaderItem 
 		if (NULL == f.GetURI())
 			return;
 
+		const std::string uri = f.GetURI();
+		const guint64 generation = f.GetReloadGeneration();
+		const int orientation = f.GetOrientation();
+		auto stamp_changed = [&f, &uri, generation, orientation]() {
+			const gchar* current_uri = f.GetURI();
+			return f.GetReloadGeneration() != generation ||
+				f.GetOrientation() != orientation ||
+				NULL == current_uri || uri != current_uri;
+		};
+
 		/* Square mode center-crops at draw time, but the cell size is what gets
 		 * fetched; see the matching note in BrowserThumbLoader::LoadThumbnail. */
 
@@ -13807,6 +13817,12 @@ void Viewer::ViewerImpl::ViewerThumbLoader::LoadThumbnail(const ThumbLoaderItem 
 			thumb_height = gdk_texture_get_height(texture);
 			
 			quiver_rect_get_bound_size(uiWidth, uiHeight, &bound_width, &bound_height, FALSE);
+			if (stamp_changed())
+			{
+				g_object_unref(texture);
+				return;
+			}
+
 			if (bound_width > 0 && bound_height > 0 && thumb_width == bound_width && thumb_height == bound_height)
 			{
 				// Cache hit! Thumbnail is already present in cache at the target size.
@@ -13832,7 +13848,12 @@ void Viewer::ViewerImpl::ViewerThumbLoader::LoadThumbnail(const ThumbLoaderItem 
 			GdkTexture *smaller = f.GetCachedThumbnailAtMost(uiRequestedSize);
 			if (NULL != smaller)
 			{
-				m_pViewerImpl->m_ThumbnailCache.AddTexture(f.GetURI(), smaller);
+				if (stamp_changed())
+				{
+					g_object_unref(smaller);
+					return;
+				}
+				m_pViewerImpl->m_ThumbnailCache.AddTexture(uri, smaller);
 				g_object_unref(smaller);
 				InvalidateCell(item.m_ulIndex);
 			}
@@ -13842,6 +13863,12 @@ void Viewer::ViewerImpl::ViewerThumbLoader::LoadThumbnail(const ThumbLoaderItem 
 				usleep(2000);
 			}
 			texture = f.GetThumbnailTexture(uiRequestedSize);
+		}
+
+		if (NULL != texture && stamp_changed())
+		{
+			g_object_unref(texture);
+			return;
 		}
 
 		if (NULL != texture)
@@ -13868,7 +13895,12 @@ void Viewer::ViewerImpl::ViewerThumbLoader::LoadThumbnail(const ThumbLoaderItem 
 
 			if (NULL != texture)
 			{
-				m_pViewerImpl->m_ThumbnailCache.AddTexture(f.GetURI(), texture);
+				if (stamp_changed())
+				{
+					g_object_unref(texture);
+					return;
+				}
+				m_pViewerImpl->m_ThumbnailCache.AddTexture(uri, texture);
 				g_object_unref(texture);
 			}
 
