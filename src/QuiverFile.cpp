@@ -434,9 +434,24 @@ class ThreadPoolDestructor
 public:
 	void operator()(GThreadPool *thread_pool)
 	{
-		g_thread_pool_free(thread_pool, FALSE, TRUE);
+		// Wait for pending thumbnail saves to complete before shutting down
+		g_thread_pool_free(thread_pool, TRUE, TRUE);
 	}
 };
+
+// Flush the thumbnail save thread pool, waiting for all pending saves to complete.
+// Call this on application shutdown to ensure no thumbnails are lost.
+void QuiverFile::FlushThumbnailThreadPool()
+{
+	static GMutex mutex = { 0 };
+	g_mutex_lock(&mutex);
+	if (QuiverFileImpl::c_ThreadPoolPtr.get())
+	{
+		g_thread_pool_free(QuiverFileImpl::c_ThreadPoolPtr.get(), TRUE, TRUE);
+		QuiverFileImpl::c_ThreadPoolPtr.reset();
+	}
+	g_mutex_unlock(&mutex);
+}
 
 class ThumbnailSaveThreadData
 {

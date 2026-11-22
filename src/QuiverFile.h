@@ -46,6 +46,7 @@ public:
 	~QuiverFile();
 
 	static void ClearThumbnailCache();
+	static void FlushThumbnailThreadPool();
 
 	const gchar* GetURI() const;
 	void SetURI(const gchar* newURI);
