@@ -21,6 +21,7 @@ set(QUIVER_CORE_SOURCES
     QuiverMapView.cpp
     ImageDecoder.cpp
     ImageLoader.cpp
+    MetadataPrefetch.cpp
     IconViewThumbLoader.cpp
     ImageSaveManager.cpp
     QuiverFile.cpp

@@ -133,6 +133,7 @@ public:
 	// (EXIF DateTimeOriginal or a video container date) rather than from
 	// the filesystem modification-time fallback
 	bool HasDateMetadata() const;
+	bool IsDateMetadataResolved() const;
 
 	/* Date-taken cache used by the filter metadata scan.  The Resolve method
 	 * may parse EXIF/container metadata, so only call it from a worker (the

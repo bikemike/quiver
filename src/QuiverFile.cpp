@@ -286,6 +286,7 @@ public:
 	time_t GetTimeT(bool fromExif = true);
 	bool HasCachedTimeT() const;
 	bool HasDateMetadata() const;
+	bool IsDateMetadataResolved() const;
 	bool ResolveMetadataTimeT();
 	bool HasCachedDateTaken() const;
 	bool GetCachedDateTaken(time_t& outTime) const;
@@ -2035,17 +2036,26 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
 
-	if (m_cachedTimeT != 0)
+	if (fromExif)
+	{
+		if (ResolveMetadataTimeT())
+		{
+			m_cachedTimeT = m_cachedMetadataTimeT;
+			return m_cachedTimeT;
+		}
+		if (m_bMetadataDateResolved && 0 != m_cachedTimeT)
+			return m_cachedTimeT;
+	}
+	else if (0 != m_cachedTimeT)
+	{
 		return m_cachedTimeT;
+	}
 
-	if (fromExif && ResolveMetadataTimeT())
-		m_cachedTimeT = m_cachedMetadataTimeT;
-
-	if (0 == m_cachedTimeT) // unable to get exif date	
+	if (0 == m_cachedTimeT) // unable to get exif date
 	{
 		// use ctime or mtime
 		GFileInfo *pInfo = GetFileInfo();
-		
+
 		if (NULL != pInfo)
 		{
 			GDateTime* datetime = g_file_info_get_modification_date_time(pInfo);
@@ -2058,6 +2068,12 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 	}
 
 	return m_cachedTimeT;
+}
+
+bool QuiverFile::QuiverFileImpl::IsDateMetadataResolved() const
+{
+	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	return m_bMetadataDateResolved;
 }
 
 bool QuiverFile::QuiverFileImpl::HasCachedTimeT() const
@@ -3093,6 +3109,15 @@ bool QuiverFile::HasDateMetadata() const
 	if (m_QuiverFilePtr)
 	{
 		return m_QuiverFilePtr->HasDateMetadata();
+	}
+	return false;
+}
+
+bool QuiverFile::IsDateMetadataResolved() const
+{
+	if (m_QuiverFilePtr)
+	{
+		return m_QuiverFilePtr->IsDateMetadataResolved();
 	}
 	return false;
 }

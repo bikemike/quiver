@@ -7,7 +7,9 @@
 #include <exiv2/exiv2.hpp>
 #include <glib.h>
 #include <glib/gstdio.h>
+#include <gio/gio.h>
 #include <string>
+#include <ctime>
 #include <unistd.h>
 #include <vector>
 
@@ -244,8 +246,14 @@ TEST_CASE("QuiverFile date metadata detection", "[unit][file][date]")
     {
         QuiverFile qf(sampleUri);
         // sample_4k.jpg carries no DateTimeOriginal
+        REQUIRE_FALSE(qf.IsDateMetadataResolved());
+        REQUIRE(qf.GetTimeT(false) != 0);
+        REQUIRE_FALSE(qf.IsDateMetadataResolved());
         REQUIRE(qf.GetTimeT() != 0);
         REQUIRE(qf.HasDateMetadata() == false);
+        REQUIRE(qf.IsDateMetadataResolved());
+        time_t dateTaken = 0;
+        REQUIRE_FALSE(qf.GetCachedDateTaken(dateTaken));
     }
 
     SECTION("File with EXIF DateTimeOriginal reports date metadata")
@@ -269,20 +277,42 @@ TEST_CASE("QuiverFile date metadata detection", "[unit][file][date]")
             image->writeMetadata();
         }
 
+        const guint64 mtime = 1600000000;
+        GFile* gfile = g_file_new_for_path(tmpPath);
+        REQUIRE(g_file_set_attribute_uint64(gfile, G_FILE_ATTRIBUTE_TIME_MODIFIED,
+            mtime, G_FILE_QUERY_INFO_NONE, NULL, NULL));
+        g_object_unref(gfile);
+
+        struct tm exifTm = {};
+        exifTm.tm_year = 2024 - 1900;
+        exifTm.tm_mon = 6 - 1;
+        exifTm.tm_mday = 15;
+        exifTm.tm_hour = 10;
+        exifTm.tm_min = 20;
+        exifTm.tm_sec = 30;
+        exifTm.tm_isdst = -1;
+        const time_t expected = mktime(&exifTm);
+        REQUIRE(static_cast<time_t>(mtime) != expected);
+
         gchar* tmpUri = g_filename_to_uri(tmpPath, NULL, NULL);
         REQUIRE(tmpUri != NULL);
 
         {
             QuiverFile qf(tmpUri);
+            REQUIRE_FALSE(qf.IsDateMetadataResolved());
             REQUIRE(qf.HasDateMetadata() == true);
-            REQUIRE(qf.GetTimeT() != 0);
+            REQUIRE(qf.GetTimeT() == expected);
+            REQUIRE(qf.IsDateMetadataResolved());
         }
 
         // sorting by modification time must not hide the EXIF date
         {
             QuiverFile qf(tmpUri);
-            qf.GetTimeT(false);
-            REQUIRE(qf.HasDateMetadata() == true);
+            REQUIRE_FALSE(qf.IsDateMetadataResolved());
+            REQUIRE(qf.GetTimeT(false) == static_cast<time_t>(mtime));
+            REQUIRE_FALSE(qf.IsDateMetadataResolved());
+            REQUIRE(qf.GetTimeT(true) == expected);
+            REQUIRE(qf.IsDateMetadataResolved());
         }
 
         g_free(tmpUri);

@@ -1,7 +1,10 @@
 #include <config.h>
 
 #include "Statusbar.h"
+#include "MetadataPrefetch.h"
 #include <math.h>
+#include <memory>
+#include <string>
 
 
 class Statusbar::StatusbarImpl
@@ -11,6 +14,7 @@ public:
 	StatusbarImpl(Statusbar* pStatusbar);
 	~StatusbarImpl();
 //methods
+	void RefreshDateTime();
 
 
 //member variables
@@ -37,12 +41,16 @@ public:
 
 	guint m_uiIdleSourceID;
 
+	MetadataPrefetch m_datePrefetch;
+	unsigned int m_uiDateGeneration;
+	std::shared_ptr<int> m_pDateLifetime;
 };
 
 
 gboolean progress_bar_pulse (gpointer data);
 
-Statusbar::StatusbarImpl::StatusbarImpl(Statusbar* pStatusbar) : m_uiIdleSourceID(0)
+Statusbar::StatusbarImpl::StatusbarImpl(Statusbar* pStatusbar) :
+	m_uiIdleSourceID(0), m_uiDateGeneration(0), m_pDateLifetime(std::make_shared<int>(1))
 {
 	m_pParent = pStatusbar;
 	
@@ -99,6 +107,10 @@ Statusbar::StatusbarImpl::StatusbarImpl(Statusbar* pStatusbar) : m_uiIdleSourceI
 
 Statusbar::StatusbarImpl::~StatusbarImpl()
 {
+	m_uiDateGeneration++;
+	if (m_pDateLifetime)
+		*m_pDateLifetime = 0;
+
 	if (0 != m_iTimeoutPulse)
 	{
 		g_source_remove(m_iTimeoutPulse);
@@ -281,15 +293,34 @@ void Statusbar::SetText()
 
 }
 
+void Statusbar::StatusbarImpl::RefreshDateTime()
+{
+	const gchar* uri = m_CurrentQuiverFile.GetURI();
+	if (NULL == uri || '\0' == uri[0])
+	{
+		gtk_label_set_text(GTK_LABEL(m_pLabelDateTime), "");
+		return;
+	}
+
+	time_t date = 0;
+	if (m_CurrentQuiverFile.GetCachedDateTaken(date))
+	{
+		m_pParent->SetDateTime(date);
+		return;
+	}
+
+	if (m_CurrentQuiverFile.IsDateMetadataResolved())
+	{
+		m_pParent->SetDateTime(m_CurrentQuiverFile.GetTimeT(false));
+		return;
+	}
+
+	gtk_label_set_text(GTK_LABEL(m_pLabelDateTime), "");
+}
+
 void Statusbar::SetDateTime()
 {
-	if (m_StatusbarImplPtr->m_CurrentQuiverFile.GetURI())
-	{
-		time_t time = m_StatusbarImplPtr->m_CurrentQuiverFile.HasCachedTimeT()
-			? m_StatusbarImplPtr->m_CurrentQuiverFile.GetTimeT(true)
-			: m_StatusbarImplPtr->m_CurrentQuiverFile.GetTimeT(false);
-		SetDateTime( time );
-	}	
+	m_StatusbarImplPtr->RefreshDateTime();
 }
 
 void Statusbar::SetDateTime(time_t time)
@@ -556,6 +587,22 @@ void Statusbar::SetQuiverFile(QuiverFile quiverFile)
 	SetLoadTime();
 	SetDateTime();
 	SetImageSize();
+
+	const unsigned int generation = ++m_StatusbarImplPtr->m_uiDateGeneration;
+	const std::string requestedUri = quiverFile.GetURI() ? quiverFile.GetURI() : "";
+	std::weak_ptr<int> lifetime = m_StatusbarImplPtr->m_pDateLifetime;
+	Statusbar* pThis = this;
+	m_StatusbarImplPtr->m_datePrefetch.Request(quiverFile,
+		[pThis, generation, requestedUri, lifetime]() {
+			if (lifetime.expired())
+				return;
+			if (generation != pThis->m_StatusbarImplPtr->m_uiDateGeneration)
+				return;
+			const gchar* current = pThis->m_StatusbarImplPtr->m_CurrentQuiverFile.GetURI();
+			if (NULL == current || 0 != g_strcmp0(current, requestedUri.c_str()))
+				return;
+			pThis->m_StatusbarImplPtr->RefreshDateTime();
+		});
 }
 
 

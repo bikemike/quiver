@@ -31,6 +31,7 @@
 #include "ImageList.h"
 #include "ImageCache.h"
 #include "ImageLoader.h"
+#include "MetadataPrefetch.h"
 #include "IPixbufLoaderObserver.h"
 #include "QuiverUtils.h"
 #include "QuiverMetrics.h"
@@ -374,6 +375,7 @@ public:
 	Browser *m_BrowserParent;
 
 	ImageLoader m_ImageLoader;
+	MetadataPrefetch m_datePrefetch;
 	IPixbufLoaderObserverPtr m_ImageViewPixbufLoaderObserverPtr;
 
 	map<string, string> m_mapFolderToFile;
@@ -1959,6 +1961,7 @@ void Browser::BrowserImpl::SetImageIndex(int index, bool bDirectionForward, bool
 	{
 		QuiverFile f;
 		f = m_ImageListPtr->GetCurrent();
+		m_datePrefetch.Request(f);
 
 		m_BrowserHistory.SetCurrentSelected(f.GetURI());
 
@@ -2004,6 +2007,7 @@ void Browser::BrowserImpl::SetImageIndex(int index, bool bDirectionForward, bool
 				if (m_ImageListPtr->HasNext())
 				{
 					f = m_ImageListPtr->GetNext();
+					m_datePrefetch.Request(f);
 					m_ImageLoader.CacheImageAtSize(f,width,height);
 				}
 			}
@@ -2013,6 +2017,7 @@ void Browser::BrowserImpl::SetImageIndex(int index, bool bDirectionForward, bool
 				if (m_ImageListPtr->HasPrevious())
 				{
 					f = m_ImageListPtr->GetPrevious();
+					m_datePrefetch.Request(f);
 					m_ImageLoader.CacheImageAtSize(f, width, height);
 				}
 				

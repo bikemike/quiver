@@ -27,6 +27,7 @@ extern "C" {
 #include "QuiverUtils.h"
 #include "QuiverGps.h"
 #include "QuiverSummary.h"
+#include "MetadataPrefetch.h"
 #include "VideoDateEditTask.h"
 #include "TaskManager.h"
 #include "QuiverMetadata.h"
@@ -554,6 +555,10 @@ public:
 
 	guint         m_iIdleLoadID;
 	gboolean      m_bLoaded;
+	unsigned int  m_uiDateGeneration;
+	std::string   m_strDateRequestUri;
+	std::shared_ptr<int> m_pDateLifetime;
+	MetadataPrefetch m_datePrefetch;
 	bool          m_bIsVideo;
 	bool          m_bHasExif;
 	bool          m_bHasXmp;
@@ -1053,6 +1058,8 @@ static void property_view_map(GtkWidget *widget, gpointer user_data)
  * ═══════════════════════════════════════════════════════════════════════ */
 
 PropertyView::PropertyViewImpl::PropertyViewImpl() :
+	m_uiDateGeneration(0),
+	m_pDateLifetime(std::make_shared<int>(1)),
 	m_PreferencesEventHandlerPtr ( new PreferencesEventHandler(this) )
 {
 	m_iIdleLoadID = 0;
@@ -1073,6 +1080,10 @@ PropertyView::PropertyViewImpl::PropertyViewImpl() :
 
 PropertyView::PropertyViewImpl::~PropertyViewImpl()
 {
+	m_uiDateGeneration++;
+	if (m_pDateLifetime)
+		*m_pDateLifetime = 0;
+
 	if (0 != m_iIdleLoadID)
 	{
 		g_source_remove(m_iIdleLoadID);
@@ -1297,6 +1308,8 @@ void
 PropertyView::SetQuiverFile(QuiverFile quiverFile)
 {
 	m_PropertyViewImplPtr->m_QuiverFile = quiverFile;
+	m_PropertyViewImplPtr->m_uiDateGeneration++;
+	m_PropertyViewImplPtr->m_strDateRequestUri.clear();
 
 	if (gtk_widget_get_mapped(m_PropertyViewImplPtr->m_pNotebook))
 	{
@@ -1343,6 +1356,29 @@ void PropertyView::PropertyViewImpl::PopulateSummary()
 	 * videos, which made the rows jump around when flipping media types. */
 	std::map<std::string, std::string> values;
 
+	time_t dateTaken = 0;
+	const bool bDateResolved = m_QuiverFile.IsDateMetadataResolved();
+	m_QuiverFile.GetCachedDateTaken(dateTaken);
+	const gchar* uri = m_QuiverFile.GetURI();
+	if (!bDateResolved && NULL != uri && '\0' != uri[0] && m_strDateRequestUri != uri)
+	{
+		m_strDateRequestUri = uri;
+		const unsigned int generation = m_uiDateGeneration;
+		const std::string requestedUri(uri);
+		std::weak_ptr<int> lifetime = m_pDateLifetime;
+		PropertyViewImpl* pImpl = this;
+		m_datePrefetch.Request(m_QuiverFile, [pImpl, generation, requestedUri, lifetime]() {
+			const std::shared_ptr<int> alive = lifetime.lock();
+			if (!alive || generation != pImpl->m_uiDateGeneration)
+				return;
+			const gchar* current = pImpl->m_QuiverFile.GetURI();
+			if (NULL == current || 0 != g_strcmp0(current, requestedUri.c_str()))
+				return;
+			if (NULL != pImpl->m_pSummaryColumnView)
+				pImpl->PopulateSummary();
+		});
+	}
+
 	values["File Name"] = m_QuiverFile.GetFileName();
 	values["Type"] = m_QuiverFile.GetMimeType();
 
@@ -1388,8 +1424,8 @@ void PropertyView::PropertyViewImpl::PopulateSummary()
 	{
 		VideoInfo info = ProbeVideoInfo(m_QuiverFile.GetURI());
 
-		if ('\0' != info.creation_time[0])
-			values["Date Taken"] = FormatTimeT(m_QuiverFile.GetTimeT(true));
+		if (m_QuiverFile.GetCachedDateTaken(dateTaken))
+			values["Date Taken"] = FormatTimeT(dateTaken);
 
 		if (info.ok)
 		{
@@ -1413,9 +1449,10 @@ void PropertyView::PropertyViewImpl::PopulateSummary()
 					info.gps_location);
 				double lat = 0.0, lon = 0.0, alt = 0.0;
 				bool hasAlt = false;
-				if (QuiverGps::ParseIso6709(info.gps_location, lat, lon, hasAlt, alt))
+				time_t t = 0;
+				if (QuiverGps::ParseIso6709(info.gps_location, lat, lon, hasAlt, alt) &&
+					m_QuiverFile.GetCachedDateTaken(t))
 				{
-					time_t t = m_QuiverFile.GetTimeT(true);
 					QuiverGps::ZoneLocationInfo zinfo = QuiverGps::GetZoneLocationInfo(lat, lon, t);
 					if (!zinfo.timezone.empty())
 						values["Timezone"] = zinfo.timezone;
@@ -1434,7 +1471,8 @@ void PropertyView::PropertyViewImpl::PopulateSummary()
 		values["Dimensions"] = dims;
 		g_free(dims);
 
-		values["Date Taken"] = FormatTimeT(m_QuiverFile.GetTimeT(true));
+		if (m_QuiverFile.GetCachedDateTaken(dateTaken))
+			values["Date Taken"] = FormatTimeT(dateTaken);
 
 		if (NULL != m_ExifData.get())
 		{
@@ -1457,9 +1495,10 @@ void PropertyView::PropertyViewImpl::PopulateSummary()
 
 			double lat = 0.0, lon = 0.0, alt = 0.0;
 			bool hasAlt = false;
-			if (QuiverGps::GetExifGps(*m_ExifData, lat, lon, hasAlt, alt))
+			time_t t = 0;
+			if (QuiverGps::GetExifGps(*m_ExifData, lat, lon, hasAlt, alt) &&
+				m_QuiverFile.GetCachedDateTaken(t))
 			{
-				time_t t = m_QuiverFile.GetTimeT(true);
 				QuiverGps::ZoneLocationInfo zinfo = QuiverGps::GetZoneLocationInfo(lat, lon, t);
 				if (!zinfo.timezone.empty())
 					values["Timezone"] = zinfo.timezone;
@@ -1802,9 +1841,10 @@ void PropertyView::PropertyViewImpl::PopulateVideo()
 
 			double lat = 0.0, lon = 0.0, alt = 0.0;
 			bool hasAlt = false;
-			if (QuiverGps::ParseIso6709(info.gps_location, lat, lon, hasAlt, alt))
+			time_t t = 0;
+			if (QuiverGps::ParseIso6709(info.gps_location, lat, lon, hasAlt, alt) &&
+				m_QuiverFile.GetCachedDateTaken(t))
 			{
-				time_t t = m_QuiverFile.GetTimeT(true);
 				QuiverGps::ZoneLocationInfo zinfo = QuiverGps::GetZoneLocationInfo(lat, lon, t);
 				if (!zinfo.timezone.empty())
 					add("Timezone", zinfo.timezone.c_str(), FALSE);
