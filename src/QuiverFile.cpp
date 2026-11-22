@@ -397,7 +397,18 @@ public:
 	/* Cached GPS result.  ResolveGps() serialises its scan with m_GpsMutex;
 	 * m_bGpsResolved is atomic so metadata edits can invalidate the cache
 	 * without taking that mutex (and without lock-order inversion against the
-	 * metadata mutex). */
+	 * metadata mutex).
+	 *
+	 * Lock ordering (to avoid deadlock):
+	 *   1. m_MetadataMutex (recursive_mutex) - MUST be acquired first
+	 *   2. m_GpsMutex (mutex) - acquired second, never while holding m_MetadataMutex
+	 *
+	 * ResolveMetadataForIndex() acquires m_GpsMutex in ResolveGps() then
+	 * m_MetadataMutex in ResolveMetadataTimeT() - this follows the order above
+	 * because m_GpsMutex is released before m_MetadataMutex is acquired.
+	 * GetExifData() acquires m_MetadataMutex and must not call ResolveGps()
+	 * while holding it.
+	 */
 	mutable std::mutex m_GpsMutex;
 	mutable std::atomic<bool> m_bGpsResolved{false};
 	mutable bool m_bHasGps = false;
@@ -1456,6 +1467,9 @@ std::shared_ptr<Exiv2::ExifData> QuiverFile::QuiverFileImpl::GetExifData(
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
 
+	/* WARNING: This holds m_MetadataMutex. Do NOT call ResolveGps() (which
+	 * takes m_GpsMutex) while this lock is held - that would violate the
+	 * lock order (m_MetadataMutex before m_GpsMutex is prohibited). */
 	LoadExifData(keepOriginal);
 	return m_ExifData;
 }
@@ -1624,9 +1638,9 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataForIndex()
 	if (IsFolder())
 		return false;
 
-	/* GPS goes first so its GetExifData() leaves the EXIF block loaded for
-	 * ResolveMetadataTimeT(); the explicit release then drops it once both
-	 * caches have been filled. */
+	/* Lock order: m_GpsMutex (in ResolveGps) then m_MetadataMutex (in ResolveMetadataTimeT).
+	 * This matches the documented order: m_MetadataMutex before m_GpsMutex is prohibited.
+	 * Here we acquire m_GpsMutex first, release it, then acquire m_MetadataMutex. */
 	const bool hasGps = ResolveGps();
 	ResolveMetadataTimeT();
 	ReleaseMetadataIfNotModified();
