@@ -186,7 +186,21 @@ struct VideoInfo
 		video_time_scale(0) { creation_time[0] = '\0'; }
 };
 
-static std::map<std::string, VideoInfo> s_mapVideoInfoCache;
+struct VideoInfoCacheKey
+{
+	std::string uri;
+	gint64 mtime;
+	goffset size;
+
+	bool operator<(const VideoInfoCacheKey& other) const
+	{
+		if (uri != other.uri) return uri < other.uri;
+		if (mtime != other.mtime) return mtime < other.mtime;
+		return size < other.size;
+	}
+};
+
+static std::map<VideoInfoCacheKey, VideoInfo> s_mapVideoInfoCache;
 static std::mutex s_avformatMutex;
 static std::once_flag s_avformatInitFlag;
 
@@ -316,7 +330,32 @@ static VideoInfo ProbeVideoInfo(const gchar* szUri)
 	std::lock_guard<std::mutex> lock(s_avformatMutex);
 	std::call_once(s_avformatInitFlag, [](){ av_log_set_level(AV_LOG_ERROR); });
 
-	auto cached = s_mapVideoInfoCache.find(szUri);
+	// Get mtime and size for cache key
+	gint64 mtime = 0;
+	goffset size = 0;
+	{
+		GFile* gfile = g_file_new_for_uri(szUri);
+		GError* query_error = nullptr;
+		GFileInfo* file_info = g_file_query_info(gfile,
+			G_FILE_ATTRIBUTE_STANDARD_SIZE "," G_FILE_ATTRIBUTE_TIME_MODIFIED,
+			G_FILE_QUERY_INFO_NONE, nullptr, &query_error);
+		if (file_info)
+		{
+			size = g_file_info_get_size(file_info);
+			GDateTime* dt = g_file_info_get_modification_date_time(file_info);
+			if (dt)
+			{
+				mtime = g_date_time_to_unix(dt);
+				g_date_time_unref(dt);
+			}
+			g_object_unref(file_info);
+		}
+		g_clear_error(&query_error);
+		g_object_unref(gfile);
+	}
+
+	VideoInfoCacheKey key{szUri, mtime, size};
+	auto cached = s_mapVideoInfoCache.find(key);
 	if (s_mapVideoInfoCache.end() != cached) return cached->second;
 
 	/* Keyed by URI and read through QuiverAvio::Container, so a file on
@@ -410,20 +449,8 @@ static VideoInfo ProbeVideoInfo(const gchar* szUri)
 			if (pFmt->bit_rate > 0) info.bit_rate = pFmt->bit_rate;
 
 			{
-				/* stat() only works on a real path; a URI query covers both
-				 * local files and gvfs locations. */
-				GFile* gfile = g_file_new_for_uri(szUri);
-				GError* size_error = nullptr;
-				GFileInfo* size_info = g_file_query_info(gfile,
-					G_FILE_ATTRIBUTE_STANDARD_SIZE, G_FILE_QUERY_INFO_NONE,
-					nullptr, &size_error);
-				if (NULL != size_info)
-				{
-					info.file_size = g_file_info_get_size(size_info);
-					g_object_unref(size_info);
-				}
-				g_clear_error(&size_error);
-				g_object_unref(gfile);
+				// Use size/mtime already queried above for cache key
+				info.file_size = size;
 			}
 
 			for (unsigned int i = 0; i < pFmt->nb_streams; i++)
@@ -494,10 +521,10 @@ static VideoInfo ProbeVideoInfo(const gchar* szUri)
 					info.codecs += avcodec_get_name(pPar->codec_id);
 				}
 			}
-		}
-		}
+}
 	}
-	s_mapVideoInfoCache[szUri] = info;
+	}
+	s_mapVideoInfoCache[key] = info;
 	return info;
 }
 
@@ -1771,7 +1798,15 @@ static void property_video_value_cell_edited_callback(const char *new_text,
 
 	if (bOk)
 	{
-		s_mapVideoInfoCache.erase(pImpl->m_QuiverFile.GetURI());
+		// Invalidate all cache entries for this URI (mtime/size may have changed)
+		const std::string uri = pImpl->m_QuiverFile.GetURI();
+		for (auto it = s_mapVideoInfoCache.begin(); it != s_mapVideoInfoCache.end(); )
+		{
+			if (it->first.uri == uri)
+				it = s_mapVideoInfoCache.erase(it);
+			else
+				++it;
+		}
 		QuiverFile f = pImpl->m_QuiverFile;
 		VideoDateEditTaskPtr taskPtr(new VideoDateEditTask(f, new_epoch));
 		TaskManager::GetInstance()->AddTask(taskPtr);
@@ -2277,7 +2312,15 @@ void PropertyView::PropertyViewImpl::LoadProperties()
 
 	if (m_bIsVideo)
 	{
-		s_mapVideoInfoCache.erase(m_QuiverFile.GetURI());
+		// Invalidate all cache entries for this URI (mtime/size may have changed)
+		const std::string uri = m_QuiverFile.GetURI();
+		for (auto it = s_mapVideoInfoCache.begin(); it != s_mapVideoInfoCache.end(); )
+		{
+			if (it->first.uri == uri)
+				it = s_mapVideoInfoCache.erase(it);
+			else
+				++it;
+		}
 		PopulateVideo();
 	}
 
