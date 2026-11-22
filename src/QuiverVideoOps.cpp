@@ -332,7 +332,8 @@ static void close_session(VideoSession& s)
 {
 	if (s.ctx != NULL) avcodec_free_context(&s.ctx);
 	/* s.fmt only aliases the container's AVFormatContext - the Container owns
-	 * it and closes it.  Closing it here as well would be a double free. */
+	 * it and closes it in its destructor.  Closing it here as well would be
+	 * a double free. */
 	s.fmt = NULL;
 	s = VideoSession();
 }
@@ -451,10 +452,8 @@ static VideoSource open_source(const gchar* uri, VideoAbortFn abort_fn, gpointer
 static void close_source(VideoSource& vs)
 {
 	close_session(vs.session);
-	/* close_session() ran avformat_close_input(), so the container's custom
-	 * AVIOContext is already released; letting go of it frees the stream.
-	 * abort_bridge is dropped after the container, which is the only thing
-	 * still holding a pointer to it. */
+	/* The container owns the AVFormatContext and closes it in its destructor
+	 * when the last shared_ptr is released. */
 	vs.container.reset();
 	vs.abort_bridge.reset();
 }
