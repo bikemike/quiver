@@ -2590,8 +2590,12 @@ void Quiver::ImageChanged()
 				MAP_DEBUG("ImageChanged unchanged current -> status %u of %u\n",
 					activeList->GetCurrentIndex() + 1, activeList->GetSize());
 			}
+			m_QuiverImplPtr->m_CurrentQuiverFile = f;
+			SetWindowTitle(f.GetFilePath());
 			m_QuiverImplPtr->m_StatusbarPtr->SetPosition(
 				activeList->GetCurrentIndex() + 1, activeList->GetSize());
+			m_QuiverImplPtr->m_StatusbarPtr->SetQuiverFile(f);
+			m_QuiverImplPtr->m_PropertyView.SetQuiverFile(f);
 			return;
 		}
 
