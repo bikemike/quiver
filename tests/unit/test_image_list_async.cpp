@@ -33,6 +33,16 @@ static void seed_dir(const std::string& dir, int count)
     g_free(data);
 }
 
+static void seed_sample_file(const std::string& dest)
+{
+    std::string src = QuiverTest_GetImagesDir() + "/sample_4k.jpg";
+    gchar* data = nullptr;
+    gsize len = 0;
+    REQUIRE(g_file_get_contents(src.c_str(), &data, &len, nullptr));
+    REQUIRE(g_file_set_contents(dest.c_str(), data, (gssize)len, nullptr));
+    g_free(data);
+}
+
 static std::string make_temp_dir()
 {
     char tpl[] = "/tmp/quiver_imlist_asynctest_XXXXXX";
@@ -854,4 +864,34 @@ TEST_CASE("Browser folder tree: clicking the same folder a second time does not 
     gtk_window_set_child(GTK_WINDOW(win), NULL);
     gtk_window_destroy(GTK_WINDOW(win));
     while (g_main_context_iteration(NULL, FALSE));
+}
+
+TEST_CASE("ImageList sort: By Name uses natural basename order and path mode uses full URI",
+          "[unit][imagelist][sort]")
+{
+    std::string parent = make_temp_dir();
+    std::string dirA = make_sub_dir(parent, "a");
+    std::string dirB = make_sub_dir(parent, "b");
+    seed_sample_file(dirA + "/z10.jpg");
+    seed_sample_file(dirB + "/a2.jpg");
+    seed_sample_file(dirB + "/a10.jpg");
+
+    ImageListPtr list(new ImageList());
+    std::list<std::string> files = {
+        path_to_uri(dirB + "/a10.jpg"),
+        path_to_uri(dirA + "/z10.jpg"),
+        path_to_uri(dirB + "/a2.jpg"),
+    };
+    list->Add(&files);
+    REQUIRE(list->GetSize() == 3);
+
+    list->Sort(ImageList::SORT_BY_FILENAME, true, true);
+    REQUIRE(std::string((*list)[0].GetFileName()) == "a2.jpg");
+    REQUIRE(std::string((*list)[1].GetFileName()) == "a10.jpg");
+    REQUIRE(std::string((*list)[2].GetFileName()) == "z10.jpg");
+
+    list->Sort(ImageList::SORT_BY_FILENAME_NATURAL, true, true);
+    REQUIRE(std::string((*list)[0].GetFileName()) == "z10.jpg");
+    REQUIRE(std::string((*list)[1].GetFileName()) == "a2.jpg");
+    REQUIRE(std::string((*list)[2].GetFileName()) == "a10.jpg");
 }

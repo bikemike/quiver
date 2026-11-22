@@ -2767,10 +2767,12 @@ class SortByFilename
 public:
 	bool operator()(const QuiverFile &a, const QuiverFile &b) const
 	{
-		// "sort by name" uses the same natural ordering as the explicit
-		// natural mode (name_9 before name_11)
-		SortByFilenameNatural nat;
-		return nat(a,b);
+		if (a.IsFolder() && !b.IsFolder())
+			return true;
+		else if (!a.IsFolder() && b.IsFolder())
+			return false;
+
+		return strnatcasecmp(a.GetFileName().c_str(), b.GetFileName().c_str()) < 0;
 	}
 };
 
