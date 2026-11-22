@@ -13,7 +13,7 @@ public:
 
 	struct TaskState;
 
-	void Request(const QuiverFile& file, DoneCallback onDone = DoneCallback());
+	static void Request(const QuiverFile& file, DoneCallback onDone = DoneCallback());
 };
 
 #endif

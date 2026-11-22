@@ -2093,13 +2093,13 @@ void Viewer::ViewerImpl::CacheNext(bool bDirectionForward)
 		if (m_ImageListPtr->HasNext())
 		{
 			QuiverFile f = m_ImageListPtr->GetNext();
-			m_datePrefetch.Request(f);
+			MetadataPrefetch::Request(f);
 			CacheImageAtSize(f, width, height);
 		}
 		else if (0 != m_iTimeoutSlideshowID && m_bSlideShowLoop)
 		{
 			QuiverFile f = m_ImageListPtr->Get(0);
-			m_datePrefetch.Request(f);
+			MetadataPrefetch::Request(f);
 			CacheImageAtSize(f, width, height);
 		}
 	}
@@ -2109,7 +2109,7 @@ void Viewer::ViewerImpl::CacheNext(bool bDirectionForward)
 		if (m_ImageListPtr->HasPrevious())
 		{
 			QuiverFile f = m_ImageListPtr->GetPrevious();
-			m_datePrefetch.Request(f);
+			MetadataPrefetch::Request(f);
 			CacheImageAtSize(f, width, height);
 		}
 	}
@@ -2223,7 +2223,7 @@ void Viewer::ViewerImpl::SetImageIndex(int index, bool bDirectionForward, bool b
 		}
 		
 		LoadImage(f, bPreviewShown);
-		m_datePrefetch.Request(f);
+		MetadataPrefetch::Request(f);
 
 		quiver_icon_view_set_cursor_cell( QUIVER_ICON_VIEW(m_pIconView),
 		      m_ImageListPtr->GetCurrentIndex() );	

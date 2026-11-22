@@ -1959,9 +1959,8 @@ void Browser::BrowserImpl::SetImageIndex(int index, bool bDirectionForward, bool
 	m_ImageListPtr->BlockHandler(m_ImageListEventHandlerPtr);
 	if (0 != m_ImageListPtr->GetSize() && m_ImageListPtr->SetCurrentIndex(index))
 	{
-		QuiverFile f;
-		f = m_ImageListPtr->GetCurrent();
-		m_datePrefetch.Request(f);
+		QuiverFile f = m_ImageListPtr->GetCurrent();
+		MetadataPrefetch::Request(f);
 
 		m_BrowserHistory.SetCurrentSelected(f.GetURI());
 
@@ -2007,19 +2006,19 @@ void Browser::BrowserImpl::SetImageIndex(int index, bool bDirectionForward, bool
 				if (m_ImageListPtr->HasNext())
 				{
 					f = m_ImageListPtr->GetNext();
-					m_datePrefetch.Request(f);
+					MetadataPrefetch::Request(f);
 					m_ImageLoader.CacheImageAtSize(f,width,height);
 				}
 			}
 			else
 			{
 				// cache the next image if there is one
-				if (m_ImageListPtr->HasPrevious())
-				{
-					f = m_ImageListPtr->GetPrevious();
-					m_datePrefetch.Request(f);
-					m_ImageLoader.CacheImageAtSize(f, width, height);
-				}
+if (m_ImageListPtr->HasPrevious())
+			{
+				f = m_ImageListPtr->GetPrevious();
+				MetadataPrefetch::Request(f);
+				m_ImageLoader.CacheImageAtSize(f, width, height);
+			}
 				
 			}
 		}	
