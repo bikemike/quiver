@@ -390,8 +390,9 @@ public:
 	bool m_bThumbloadFail;
 	std::atomic<bool> m_bSaving{false};
 	time_t m_cachedTimeT = 0;
+	time_t m_cachedMtime = 0;
 	time_t m_cachedMetadataTimeT = 0;
-	bool m_bMetadataDateResolved = false;
+	std::atomic<bool> m_bMetadataDateResolved{false};
 
 	/* Cached GPS result.  ResolveGps() serialises its scan with m_GpsMutex;
 	 * m_bGpsResolved is atomic so metadata edits can invalidate the cache
@@ -534,8 +535,9 @@ void QuiverFile::QuiverFileImpl::Init(const gchar *uri, GFileInfo *info)
 	m_dLoadTimeSeconds = -1;
 
 	m_cachedTimeT = 0;
+	m_cachedMtime = 0;
 	m_cachedMetadataTimeT = 0;
-	m_bMetadataDateResolved = false;
+	m_bMetadataDateResolved.store(false);
 
 	m_bGpsResolved.store(false);
 	m_bHasGps = false;
@@ -1483,7 +1485,7 @@ std::shared_ptr<const Exiv2::IptcData> QuiverFile::QuiverFileImpl::GetIptcData()
 }
 
 // Parses a container date string ("creation_time"/"date" metadata).
-// ISO-8601 strings with an explicit zone ('+' offset or 'Z' suffix) are
+// ISO-8601 strings with an explicit zone ('Z' suffix or ±HH:MM/±HHMM offset) are
 // flagged as zoned; unzoned "YYYY-MM-DD HH:MM:SS" or
 // "YYYY-MM-DDTHH:MM:SS" strings come back as local wall clock.
 static GDateTime* ParseContainerDateString(const gchar* szValue, bool* pbHasOffset, bool* pbIsUTC)
@@ -1497,19 +1499,31 @@ static GDateTime* ParseContainerDateString(const gchar* szValue, bool* pbHasOffs
 	if (NULL != pDate)
 	{
 		size_t len = strlen(szValue);
-		char cLast = (0 < len) ? szValue[len - 1] : '\0';
-		if ('Z' == cLast || 'z' == cLast)
+		if (len >= 20) // minimum "YYYY-MM-DDTHH:MM:SSZ"
 		{
-			if (NULL != pbIsUTC) *pbIsUTC = true;
-		}
-		else
-		{
-			// Check if there is an explicit +/- offset after the date part (e.g. "+07:00" or "-05:00")
-			const char* pPlus = strchr(szValue, '+');
-			const char* pMinus = (len > 10) ? strchr(szValue + 10, '-') : NULL;
-			if (NULL != pPlus || NULL != pMinus)
+			// Check for 'Z' suffix (UTC) at the end
+			char cLast = szValue[len - 1];
+			if ('Z' == cLast || 'z' == cLast)
 			{
-				if (NULL != pbHasOffset) *pbHasOffset = true;
+				if (NULL != pbIsUTC) *pbIsUTC = true;
+			}
+			else
+			{
+				// Check for explicit ±HH:MM or ±HHMM offset at the end
+				// Format: ...HH:MM:SS±HH:MM or ...HH:MM:SS±HHMM
+				const char* pTimeEnd = szValue + len - 6; // potential start of ±HH:MM
+				if (pTimeEnd > szValue && (*pTimeEnd == '+' || *pTimeEnd == '-'))
+				{
+					// Verify it looks like an offset: ±HH:MM or ±HHMM
+					const char* p = pTimeEnd + 1;
+					if (g_ascii_isdigit(p[0]) && g_ascii_isdigit(p[1]) &&
+						((p[2] == ':' && g_ascii_isdigit(p[3]) && g_ascii_isdigit(p[4])) ||
+						 (g_ascii_isdigit(p[2]) && g_ascii_isdigit(p[3])))
+					   && (p[5] == '\0' || (pTimeEnd[5] == ':' && p[5] == '\0')))
+					{
+						if (NULL != pbHasOffset) *pbHasOffset = true;
+					}
+				}
 			}
 		}
 		return pDate;
@@ -1602,7 +1616,7 @@ static bool FileNameHasCameraPrefix(const gchar* szURI)
 // must hold m_MetadataMutex.
 bool QuiverFile::QuiverFileImpl::IsMetadataResolvedForIndex() const
 {
-	return m_bGpsResolved.load() && m_bMetadataDateResolved;
+	return m_bGpsResolved.load() && m_bMetadataDateResolved.load();
 }
 
 bool QuiverFile::QuiverFileImpl::ResolveMetadataForIndex()
@@ -1631,12 +1645,12 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataTimeT()
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
 
-	if (m_bMetadataDateResolved)
+	if (m_bMetadataDateResolved.load())
 		return 0 != m_cachedMetadataTimeT;
 
 	if (0 != m_cachedMetadataTimeT)
 	{
-		m_bMetadataDateResolved = true;
+		m_bMetadataDateResolved.store(true);
 		return true;
 	}
 
@@ -1785,15 +1799,7 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataTimeT()
 						// recorded the local wall-clock time plus offset. Preserve the recorded
 						// local wall-clock time so it displays the actual time of day the video
 						// was captured (matching photos).
-						struct tm tm_wall = {};
-						tm_wall.tm_year = g_date_time_get_year(pGDate) - 1900;
-						tm_wall.tm_mon = g_date_time_get_month(pGDate) - 1;
-						tm_wall.tm_mday = g_date_time_get_day_of_month(pGDate);
-						tm_wall.tm_hour = g_date_time_get_hour(pGDate);
-						tm_wall.tm_min = g_date_time_get_minute(pGDate);
-						tm_wall.tm_sec = (int)g_date_time_get_seconds(pGDate);
-						tm_wall.tm_isdst = -1;
-						m_cachedMetadataTimeT = mktime(&tm_wall);
+						m_cachedMetadataTimeT = g_date_time_to_unix(pGDate);
 					}
 					else if (bIsUTC || ContainerIsKnownUTCSource(pFmt) ||
 						FileNameHasCameraPrefix(m_szURI))
@@ -1855,15 +1861,7 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataTimeT()
 									GDateTime* pDest = g_date_time_to_timezone(pUtc, pDestTz);
 									if (NULL != pDest)
 									{
-										struct tm tm_dest = {};
-										tm_dest.tm_year = g_date_time_get_year(pDest) - 1900;
-										tm_dest.tm_mon = g_date_time_get_month(pDest) - 1;
-										tm_dest.tm_mday = g_date_time_get_day_of_month(pDest);
-										tm_dest.tm_hour = g_date_time_get_hour(pDest);
-										tm_dest.tm_min = g_date_time_get_minute(pDest);
-										tm_dest.tm_sec = (int)g_date_time_get_seconds(pDest);
-										tm_dest.tm_isdst = -1;
-										m_cachedMetadataTimeT = mktime(&tm_dest);
+										m_cachedMetadataTimeT = g_date_time_to_unix(pDest);
 										bConverted = true;
 										g_date_time_unref(pDest);
 									}
@@ -1893,7 +1891,7 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataTimeT()
 		}
 	}
 
-	m_bMetadataDateResolved = true;
+	m_bMetadataDateResolved.store(true);
 	return 0 != m_cachedMetadataTimeT;
 }
 
@@ -2043,15 +2041,15 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 			m_cachedTimeT = m_cachedMetadataTimeT;
 			return m_cachedTimeT;
 		}
-		if (m_bMetadataDateResolved && 0 != m_cachedTimeT)
+		if (m_bMetadataDateResolved.load() && 0 != m_cachedTimeT)
 			return m_cachedTimeT;
 	}
-	else if (0 != m_cachedTimeT)
+	else if (0 != m_cachedMtime)
 	{
-		return m_cachedTimeT;
+		return m_cachedMtime;
 	}
 
-	if (0 == m_cachedTimeT) // unable to get exif date
+	if (fromExif && 0 == m_cachedTimeT) // unable to get exif date
 	{
 		// use ctime or mtime
 		GFileInfo *pInfo = GetFileInfo();
@@ -2066,14 +2064,28 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 			}
 		}
 	}
+	else if (!fromExif && 0 == m_cachedMtime)
+	{
+		GFileInfo *pInfo = GetFileInfo();
 
-	return m_cachedTimeT;
+		if (NULL != pInfo)
+		{
+			GDateTime* datetime = g_file_info_get_modification_date_time(pInfo);
+			if (NULL != datetime)
+			{
+				m_cachedMtime = g_date_time_to_unix(datetime);
+				g_date_time_unref(datetime);
+			}
+		}
+	}
+
+	return fromExif ? m_cachedTimeT : m_cachedMtime;
 }
 
 bool QuiverFile::QuiverFileImpl::IsDateMetadataResolved() const
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-	return m_bMetadataDateResolved;
+	return m_bMetadataDateResolved.load();
 }
 
 bool QuiverFile::QuiverFileImpl::HasCachedTimeT() const
@@ -2097,7 +2109,7 @@ bool QuiverFile::QuiverFileImpl::HasCachedDateTaken() const
 bool QuiverFile::QuiverFileImpl::GetCachedDateTaken(time_t& outTime) const
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-	if (!m_bMetadataDateResolved || 0 == m_cachedMetadataTimeT)
+	if (!m_bMetadataDateResolved.load() || 0 == m_cachedMetadataTimeT)
 		return false;
 	outTime = m_cachedMetadataTimeT;
 	return true;
@@ -2648,6 +2660,7 @@ QuiverFile QuiverFile::QuiverFileImpl::CreateCopy(const QuiverFile& src, const g
 		dst.m_QuiverFilePtr->m_iHeight = src.m_QuiverFilePtr->m_iHeight;
 		dst.m_QuiverFilePtr->m_iOrientation = src.m_QuiverFilePtr->m_iOrientation;
 		dst.m_QuiverFilePtr->m_cachedTimeT = src.m_QuiverFilePtr->m_cachedTimeT;
+		dst.m_QuiverFilePtr->m_cachedMtime = src.m_QuiverFilePtr->m_cachedMtime;
 		dst.m_QuiverFilePtr->m_cachedMetadataTimeT = src.m_QuiverFilePtr->m_cachedMetadataTimeT;
 		if (src.m_QuiverFilePtr->m_szMimeType)
 		{
