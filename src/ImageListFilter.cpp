@@ -242,6 +242,21 @@ bool ImageListFilter::SetCurrentIndex(unsigned int iIndex)
 	return bOk;
 }
 
+bool ImageListFilter::SetCurrentFile(std::string file)
+{
+	if (NULL == m_pSource)
+		return false;
+
+	const bool bOk = m_pSource->SetCurrentFile(file);
+	{
+		std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
+		m_szCurrentURI = file;
+		m_bMapValid = false;
+		(void)ResolveViewIndex();
+	}
+	return bOk;
+}
+
 QuiverFile ImageListFilter::GetCurrent() const
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
@@ -303,6 +318,33 @@ void ImageListFilter::Remove(unsigned int nIndex)
 		iSourceIndex = m_vectMap[nIndex];
 	}
 	m_pSource->Remove(iSourceIndex);
+}
+
+void ImageListFilter::ApplyRenames(const std::vector<std::pair<std::string, std::string>>& renames)
+{
+	if (NULL == m_pSource || renames.empty())
+		return;
+
+	{
+		std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
+		RebuildIfNeeded();
+		for (const auto& rename : renames)
+		{
+			if (!m_szCurrentURI.empty() && m_szCurrentURI == rename.first)
+			{
+				m_szCurrentURI = rename.second;
+				break;
+			}
+		}
+		m_bMapValid = false;
+	}
+
+	m_pSource->ApplyRenames(renames);
+
+	{
+		std::lock_guard<std::recursive_mutex> lock(m_MapMutex);
+		(void)ResolveViewIndex();
+	}
 }
 
 // event translation

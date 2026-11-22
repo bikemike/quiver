@@ -5,11 +5,13 @@
 #include "BookmarkAddEditDlg.h"
 #include "Bookmarks.h"
 #include "TaskManagerDlg.h"
+#include "ImageList.h"
 
 extern "C" {
 #include <libswscale/swscale.h>
 }
 #include <vector>
+#include <utility>
 #include <cstdint>
 #include <cstring>
 #include <cstdarg>
@@ -1334,6 +1336,22 @@ void AddAccelGroup(GtkWindow* /*window*/) {
 		}
 
 		gchar* new_uri = g_file_get_uri(dst);
+		if (NULL != new_uri && 0 != g_strcmp0(uri, new_uri))
+		{
+			std::vector<std::pair<std::string, std::string>> renames;
+			renames.emplace_back(uri, new_uri);
+			ImageList::RegisterActiveRenames(renames);
+
+			std::vector<std::pair<std::string, std::string>>* pending =
+				new std::vector<std::pair<std::string, std::string>>(renames);
+			g_timeout_add_seconds(2, [](gpointer data) -> gboolean {
+				std::vector<std::pair<std::string, std::string>>* pending =
+					static_cast<std::vector<std::pair<std::string, std::string>>*>(data);
+				ImageList::UnregisterActiveRenames(*pending);
+				delete pending;
+				return G_SOURCE_REMOVE;
+			}, pending);
+		}
 		g_object_unref(dst);
 		g_object_unref(src);
 		return new_uri;

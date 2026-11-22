@@ -48,6 +48,7 @@ public:
 	virtual bool First();
 	virtual bool Last();
 	virtual bool SetCurrentIndex(unsigned int iIndex);
+	virtual bool SetCurrentFile(std::string file) override;
 
 	virtual QuiverFile GetCurrent() const;
 	virtual QuiverFile GetNext() const;
@@ -57,6 +58,8 @@ public:
 	virtual QuiverFile Get(unsigned int nIndex) const;
 
 	virtual void Remove(unsigned int nIndex);
+
+	virtual void ApplyRenames(const std::vector<std::pair<std::string, std::string>>& renames) override;
 
 	virtual bool IsLoading() const override;
 

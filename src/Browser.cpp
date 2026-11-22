@@ -12,6 +12,7 @@
 #endif
 #include <list>
 #include <map>
+#include <utility>
 #include <set>
 #include <string_view>
 
@@ -830,22 +831,21 @@ void Browser::BrowserImpl::Rename()
 		return;
 
 	QuiverFile f = (*pBrowserImpl->m_ImageListPtr)[item];
-	/* The prompt and the rename itself live in QuiverUtils so the browser
-	 * and the viewer cannot drift apart. */
+	const gchar* old_uri_ptr = f.GetURI();
+	if (NULL == old_uri_ptr)
+		return;
+	const std::string old_uri = old_uri_ptr;
+
 	char* new_uri = QuiverUtils::PromptAndRenameFile(f);
 	if (NULL == new_uri)
 		return;
 
-	pBrowserImpl->m_ImageListPtr->Reload();
+	std::vector<std::pair<std::string, std::string>> renames;
+	renames.emplace_back(old_uri, new_uri);
+	pBrowserImpl->m_ImageListPtr->ApplyRenames(renames);
+	pBrowserImpl->m_ImageListPtr->SetCurrentFile(new_uri);
 	pBrowserImpl->m_ThumbnailCache.Clear();
 	pBrowserImpl->m_ThumbnailLoader.UpdateList(true);
-
-	/* Position the list on the renamed item.  SetCurrentFile
-	 * refreshes the view downstream when the rename shifted the
-	 * item's index, but a rename that keeps the list order fires
-	 * nothing, so re-seat the cursor cell and the selection
-	 * explicitly under the item's new name. */
-	pBrowserImpl->m_ImageListPtr->SetCurrentFile(new_uri);
 
 	guint idx = pBrowserImpl->m_ImageListPtr->GetCurrentIndex();
 	quiver_icon_view_set_cursor_cell(

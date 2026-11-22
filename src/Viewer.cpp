@@ -47,6 +47,7 @@
 #include <memory>
 #include <atomic>
 #include <vector>
+#include <utility>
 #include <thread>
 #include <cmath>
 #include <algorithm>
@@ -1526,26 +1527,23 @@ void Viewer::ViewerImpl::Rename()
 	if (0 == m_ImageListPtr->GetSize())
 		return;
 
-	/* The prompt and the rename itself live in QuiverUtils so the browser
-	 * and the viewer cannot drift apart. */
-	char* new_uri = QuiverUtils::PromptAndRenameFile(m_ImageListPtr->GetCurrent());
+	QuiverFile current = m_ImageListPtr->GetCurrent();
+	const gchar* old_uri_ptr = current.GetURI();
+	if (NULL == old_uri_ptr)
+		return;
+	const std::string old_uri = old_uri_ptr;
+
+	char* new_uri = QuiverUtils::PromptAndRenameFile(current);
 	if (NULL == new_uri)
 		return;
 
-	/* Point the list at the new file without leaving the current position. */
-	ImageList* real = dynamic_cast<ImageList*>(m_ImageListPtr.get());
-	if (NULL != real)
-	{
-		real->Reload();
-		real->SetCurrentFile(new_uri);
-		/* Re-seat the view on the renamed item: SetCurrentFile only fires a
-		 * change event when the rename also shifted the item's index, so
-		 * drive the filmstrip/icon view directly to stay on the item under
-		 * its new name. */
-		guint idx = real->GetCurrentIndex();
-		SetImageIndex(idx, true);
-		quiver_icon_view_set_cursor_cell(QUIVER_ICON_VIEW(m_pIconView), idx);
-	}
+	std::vector<std::pair<std::string, std::string>> renames;
+	renames.emplace_back(old_uri, new_uri);
+	m_ImageListPtr->ApplyRenames(renames);
+	m_ImageListPtr->SetCurrentFile(new_uri);
+	guint idx = m_ImageListPtr->GetCurrentIndex();
+	SetImageIndex(idx, true);
+	quiver_icon_view_set_cursor_cell(QUIVER_ICON_VIEW(m_pIconView), idx);
 	g_free(new_uri);
 }
 
@@ -2115,7 +2113,27 @@ void Viewer::ViewerImpl::CacheNext(bool bDirectionForward)
 void Viewer::ViewerImpl::SetImageIndex(int index, bool bDirectionForward, bool bCacheNext)
 {
 	m_ImageListPtr->BlockHandler(m_ImageListEventHandlerPtr);
-	
+
+	const unsigned int uiSize = m_ImageListPtr->GetSize();
+	if (0 <= index && static_cast<unsigned int>(index) < uiSize)
+	{
+		const gchar* old_uri = m_QuiverFileCurrent.GetURI();
+		const gchar* new_uri = m_ImageListPtr->Get(static_cast<unsigned int>(index)).GetURI();
+		if (NULL != old_uri && NULL != new_uri && 0 == g_strcmp0(old_uri, new_uri))
+		{
+			const unsigned int old_index = m_ImageListPtr->GetCurrentIndex();
+			m_ImageListPtr->SetCurrentIndex(static_cast<unsigned int>(index));
+			m_QuiverFileCurrent = m_ImageListPtr->GetCurrent();
+			if (old_index != static_cast<unsigned int>(index))
+				m_pViewer->EmitCursorChangedEvent();
+			quiver_icon_view_set_cursor_cell(QUIVER_ICON_VIEW(m_pIconView),
+				static_cast<unsigned int>(index));
+			m_ImageListPtr->UnblockHandler(m_ImageListEventHandlerPtr);
+			UpdateUI();
+			return;
+		}
+	}
+
 	if (0 != m_ImageListPtr->GetSize() && m_ImageListPtr->SetCurrentIndex(index))
 	{
 		StopVideo(false);

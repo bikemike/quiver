@@ -3,6 +3,10 @@
 
 #include <boost/shared_ptr.hpp>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "ImageListEventSource.h"
 #include "QuiverFile.h"
 
@@ -25,6 +29,7 @@ public:
 	virtual bool First() = 0;
 	virtual bool Last() = 0;
 	virtual bool SetCurrentIndex(unsigned int iIndex) = 0;
+	virtual bool SetCurrentFile(std::string file) { (void)file; return false; }
 
 	virtual QuiverFile GetCurrent() const = 0;
 	virtual QuiverFile GetNext() const = 0;
@@ -34,6 +39,8 @@ public:
 	virtual QuiverFile Get(unsigned int nIndex) const = 0;
 
 	virtual void Remove(unsigned int nIndex) = 0;
+
+	virtual void ApplyRenames(const std::vector<std::pair<std::string, std::string>>&) {}
 
 	virtual bool IsLoading() const { return false; }
 };

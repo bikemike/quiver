@@ -245,3 +245,61 @@ TEST_CASE("ImageList ApplyRenames removes files moved outside watched folders", 
     g_free(uri2_new);
     g_free(dirUri);
 }
+
+TEST_CASE("ImageList ApplyRenames keeps the renamed item current", "[unit][imagelist][rename]")
+{
+    gchar* dirPath = g_dir_make_tmp("quiver_rename_current_XXXXXX", NULL);
+    REQUIRE(dirPath != NULL);
+
+    gchar* f1 = g_build_filename(dirPath, "a.jpg", NULL);
+    gchar* f2 = g_build_filename(dirPath, "b.jpg", NULL);
+    gchar* f3 = g_build_filename(dirPath, "c.jpg", NULL);
+    REQUIRE(g_file_set_contents(f1, "data", 4, NULL));
+    REQUIRE(g_file_set_contents(f2, "data", 4, NULL));
+    REQUIRE(g_file_set_contents(f3, "data", 4, NULL));
+
+    char* uri1 = g_filename_to_uri(f1, NULL, NULL);
+    char* uri2 = g_filename_to_uri(f2, NULL, NULL);
+    char* uri3 = g_filename_to_uri(f3, NULL, NULL);
+    char* dirUri = g_filename_to_uri(dirPath, NULL, NULL);
+    REQUIRE(uri1 != NULL);
+    REQUIRE(uri2 != NULL);
+    REQUIRE(uri3 != NULL);
+    REQUIRE(dirUri != NULL);
+
+    std::list<std::string> folderList = { dirUri };
+    ImageListPtr imgList(new ImageList(false));
+    imgList->SetImageList(&folderList, false);
+    REQUIRE(imgList->GetSize() == 3);
+    REQUIRE(imgList->SetCurrentFile(uri2));
+    REQUIRE(std::string(imgList->GetCurrent().GetURI()) == std::string(uri2));
+
+    gchar* renamed = g_build_filename(dirPath, "z.jpg", NULL);
+    REQUIRE(0 == g_rename(f2, renamed));
+    char* renamedUri = g_filename_to_uri(renamed, NULL, NULL);
+    REQUIRE(renamedUri != NULL);
+
+    std::vector<std::pair<std::string, std::string>> renames = {
+        { uri2, renamedUri }
+    };
+    imgList->ApplyRenames(renames);
+
+    REQUIRE(std::string(imgList->GetCurrent().GetURI()) == std::string(renamedUri));
+    const unsigned int current = imgList->GetCurrentIndex();
+    REQUIRE(std::string(imgList->Get(current).GetURI()) == std::string(renamedUri));
+
+    g_remove(f1);
+    g_remove(f3);
+    g_remove(renamed);
+    g_remove(dirPath);
+    g_free(f1);
+    g_free(f2);
+    g_free(f3);
+    g_free(renamed);
+    g_free(dirPath);
+    g_free(uri1);
+    g_free(uri2);
+    g_free(uri3);
+    g_free(dirUri);
+    g_free(renamedUri);
+}
