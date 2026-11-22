@@ -5,6 +5,7 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #endif
 #include <gdk/gdk.h>
+#include <string>
 
 typedef enum {
   GST_PLAY_FLAG_VIDEO         = (1 << 0),
@@ -77,6 +78,9 @@ namespace QuiverVideoOps
 		gint* pixel_aspect_ratio_denominator = NULL,
 		VideoAbortFn abort_fn = NULL,
 		gpointer abort_data = NULL);
+
+	std::string SnapshotPathForOffset(const std::string& video_path, gint64 position_ns,
+		const std::string& unique_suffix = std::string());
 
 	/* Writes EXIF metadata to a video snapshot image file (e.g. PNG).
 	 * If the source video has creation date metadata, calculates the frame's

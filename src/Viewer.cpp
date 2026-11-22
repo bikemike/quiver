@@ -6320,55 +6320,93 @@ void Viewer::ViewerImpl::SetPlaybackSpeed(double speed)
 	}
 }
 
+struct SnapshotExportData
+{
+	std::string uri;
+	std::string path;
+	std::string videoFilename;
+	gint64 position_ns;
+	gint64 duration_ns;
+};
+
+struct SnapshotExportResult
+{
+	bool saved;
+};
+
+static gpointer video_snapshot_export_thread(gpointer user_data)
+{
+	std::unique_ptr<SnapshotExportData> data(static_cast<SnapshotExportData*>(user_data));
+	GdkTexture* texture = QuiverVideoOps::LoadTexture(data->uri.c_str(), NULL, NULL, data->position_ns);
+	bool saved = false;
+	if (NULL != texture)
+	{
+		saved = (TRUE == gdk_texture_save_to_png(texture, data->path.c_str()));
+		if (saved)
+		{
+			QuiverVideoOps::WriteSnapshotExif(data->path.c_str(), data->uri.c_str(),
+				data->videoFilename.c_str(), data->position_ns, data->duration_ns);
+		}
+		g_object_unref(texture);
+	}
+
+	SnapshotExportResult* result = new SnapshotExportResult{saved};
+	g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, +[](gpointer user_data) -> gboolean {
+		std::unique_ptr<SnapshotExportResult> result(static_cast<SnapshotExportResult*>(user_data));
+		if (result->saved)
+			QuiverUtils::ShowHUDToast("Frame exported", "camera-photo-symbolic", 2000);
+		else
+			QuiverUtils::ShowHUDToast("Failed to export frame", "dialog-warning-symbolic", 4000);
+		return G_SOURCE_REMOVE;
+	}, result, NULL);
+	return NULL;
+}
+
 void Viewer::ViewerImpl::Snapshot()
 {
 	if (!IsVideo())
 		return;
 
-	const gchar* uri = m_ImageListPtr->GetCurrent().GetURI();
+	QuiverFile current = m_ImageListPtr->GetCurrent();
+	const gchar* current_uri = current.GetURI();
+	if (NULL == current_uri)
+		return;
+	const std::string uri = current_uri;
+
 	gint64 current_pos = 0;
 	if (m_pPipeline != NULL)
 		gst_element_query_position(GST_ELEMENT(m_pPipeline), GST_FORMAT_TIME, &current_pos);
-	GdkTexture* texture = QuiverVideoOps::LoadTexture(uri, NULL, NULL, current_pos);
-	if (texture != NULL)
+
+	gint64 duration_ns = 0;
+	if (m_pPipeline != NULL)
+		gst_element_query_duration(GST_ELEMENT(m_pPipeline), GST_FORMAT_TIME, &duration_ns);
+	if (duration_ns <= 0)
+		duration_ns = m_iLastVideoDuration;
+
+	gchar* path = g_filename_from_uri(uri.c_str(), NULL, NULL);
+	if (NULL == path)
+		return;
+	gchar* base = g_path_get_basename(path);
+	const std::string videoFilename = (NULL != base) ? base : "";
+	const std::string snap_path = QuiverVideoOps::SnapshotPathForOffset(
+		path, current_pos, std::to_string(g_get_monotonic_time()));
+	if (NULL != base)
+		g_free(base);
+	g_free(path);
+
+	QuiverUtils::ShowHUDToast("Exporting frame...", "camera-photo-symbolic", 2000);
+
+	SnapshotExportData* data = new SnapshotExportData{
+		uri, snap_path, videoFilename, current_pos, duration_ns
+	};
+	GThread* thread = g_thread_new("quiver-video-snapshot", video_snapshot_export_thread, data);
+	if (NULL == thread)
 	{
-		gchar* path = g_filename_from_uri(uri, NULL, NULL);
-		if (path != NULL)
-		{
-			gchar* dir = g_path_get_dirname(path);
-			gchar* base = g_path_get_basename(path);
-			std::string videoFilename = (base != NULL) ? base : "";
-			gchar* ext = g_strrstr(base, ".");
-			gchar* snap_name = NULL;
-			if (ext != NULL)
-			{
-				*ext = '\0';
-				snap_name = g_strdup_printf("%s/%s_snapshot.png", dir, base);
-			}
-			else
-			{
-				snap_name = g_strdup_printf("%s/%s.png", dir, base);
-			}
-			if (!gdk_texture_save_to_png(texture, snap_name))
-			{
-				g_warning("Snapshot save failed: %s", snap_name);
-			}
-			else
-			{
-				gint64 duration_ns = 0;
-				if (m_pPipeline != NULL)
-					gst_element_query_duration(GST_ELEMENT(m_pPipeline), GST_FORMAT_TIME, &duration_ns);
-				if (duration_ns <= 0)
-					duration_ns = m_iLastVideoDuration;
-				QuiverVideoOps::WriteSnapshotExif(snap_name, uri, videoFilename.c_str(), current_pos, duration_ns);
-			}
-			g_free(snap_name);
-			g_free(dir);
-			g_free(base);
-			g_free(path);
-		}
-		g_object_unref(texture);
+		delete data;
+		QuiverUtils::ShowHUDToast("Failed to export frame", "dialog-warning-symbolic", 4000);
+		return;
 	}
+	g_thread_unref(thread);
 }
 
 /* Zooming a video before it is playing used to do nothing: the zoom lives with

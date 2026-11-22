@@ -849,6 +849,37 @@ gboolean Probe(const gchar *uri,
 	return TRUE;
 }
 
+std::string SnapshotPathForOffset(const std::string& video_path, gint64 position_ns,
+	const std::string& unique_suffix)
+{
+	gchar* dir_raw = g_path_get_dirname(video_path.c_str());
+	gchar* base_raw = g_path_get_basename(video_path.c_str());
+	const std::string dir = (NULL != dir_raw) ? dir_raw : ".";
+	std::string stem = (NULL != base_raw) ? base_raw : "snapshot";
+	const std::string::size_type dot = stem.rfind('.');
+	if (std::string::npos != dot && 0 != dot)
+		stem.erase(dot);
+
+	if (position_ns < 0)
+		position_ns = 0;
+	gchar* stamp_raw = g_strdup_printf("%012" G_GINT64_FORMAT, position_ns);
+	const std::string stamp = (NULL != stamp_raw) ? stamp_raw : "000000000000";
+	if (NULL != stamp_raw)
+		g_free(stamp_raw);
+
+	const std::string prefix = dir + G_DIR_SEPARATOR_S + stem + "_snapshot_" + stamp +
+		(unique_suffix.empty() ? std::string() : "_" + unique_suffix);
+	std::string candidate = prefix + ".png";
+	for (int i = 1; g_file_test(candidate.c_str(), G_FILE_TEST_EXISTS); ++i)
+		candidate = prefix + "-" + std::to_string(i) + ".png";
+
+	if (NULL != dir_raw)
+		g_free(dir_raw);
+	if (NULL != base_raw)
+		g_free(base_raw);
+	return candidate;
+}
+
 bool WriteSnapshotExif(const gchar* snap_path,
 	const gchar* video_uri,
 	const gchar* video_filename,

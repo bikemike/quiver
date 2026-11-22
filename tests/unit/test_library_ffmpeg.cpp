@@ -5,6 +5,7 @@
 #include "QuiverVideoOps.h"
 #include "test_helpers.h"
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <string>
 
 TEST_CASE("FFmpeg Video Decoding and Probing via QuiverVideoOps", "[lib][ffmpeg][video]")
@@ -305,4 +306,34 @@ TEST_CASE("a probed QuiverAvio container needs no second probe", "[lib][ffmpeg][
 
         g_free(uri);
     }
+}
+
+TEST_CASE("Video snapshot paths include frame offset and stay unique",
+    "[unit][ffmpeg][snapshot]")
+{
+    gchar* dir = g_dir_make_tmp("quiver_snapshot_path_XXXXXX", NULL);
+    REQUIRE(dir != NULL);
+    gchar* video = g_build_filename(dir, "clip.mp4", NULL);
+    REQUIRE(video != NULL);
+
+    const std::string first = QuiverVideoOps::SnapshotPathForOffset(video, 1500000000);
+    const std::string later = QuiverVideoOps::SnapshotPathForOffset(video, 2500000000);
+    CHECK(first.find("clip_snapshot_001500000000.png") != std::string::npos);
+    CHECK(later.find("clip_snapshot_002500000000.png") != std::string::npos);
+    CHECK(first != later);
+
+    REQUIRE(g_file_set_contents(first.c_str(), "x", 1, NULL));
+    const std::string retry = QuiverVideoOps::SnapshotPathForOffset(video, 1500000000);
+    CHECK(retry != first);
+    CHECK(retry.find("-1.png") != std::string::npos);
+
+    const std::string tagged = QuiverVideoOps::SnapshotPathForOffset(video, 1500000000, "tag");
+    CHECK(tagged.find("_tag.png") != std::string::npos);
+    CHECK(tagged != first);
+
+    g_remove(first.c_str());
+    g_remove(retry.c_str());
+    g_free(video);
+    g_remove(dir);
+    g_free(dir);
 }
