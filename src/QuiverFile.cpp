@@ -30,6 +30,8 @@
 #include <cmath>
 #include <atomic>
 #include <mutex>
+#include <semaphore>
+#include <thread>
 #include <boost/algorithm/string.hpp>
 
 #ifdef __linux__
@@ -54,6 +56,15 @@ std::atomic<long long> g_memLiveIptc{0};
 std::atomic<unsigned long long> g_memIndexResolved{0};
 bool g_memTraceEnabled = false;
 std::once_flag g_memTraceOnce;
+
+// Semaphore to limit concurrent Exiv2 parses (avoid global mutex bottleneck)
+// Default to number of hardware threads, but cap at 4 to avoid memory pressure.
+static std::counting_semaphore<16> g_exiv2Semaphore(([]() {
+    unsigned int n = std::thread::hardware_concurrency();
+    if (n == 0) n = 2;
+    if (n > 4) n = 4;
+    return static_cast<std::ptrdiff_t>(n);
+}()));
 
 bool MemTraceEnabled()
 {
@@ -1379,8 +1390,8 @@ void QuiverFile::QuiverFileImpl::LoadExifData(bool keepOriginal)
 		{
 			try
 			{
-				static std::mutex s_exiv2GlobalMutex;
-				std::lock_guard<std::mutex> exivLock(s_exiv2GlobalMutex);
+				// Limit concurrent Exiv2 parses to avoid global mutex bottleneck
+				g_exiv2Semaphore.acquire();
 				/* GioBasicIo: works for URIs with no local path (trash:///, ...),
 				 * so nothing gets copied to a staging directory */
 #if EXIV2_TEST_VERSION(0, 28, 0)
@@ -1435,6 +1446,7 @@ void QuiverFile::QuiverFileImpl::LoadExifData(bool keepOriginal)
 			{
 				// unreadable metadata counts as no-exif
 			}
+			g_exiv2Semaphore.release();
 		}
 
 		m_fDataLoaded = (QuiverDataFlags)(m_fDataLoaded | QUIVER_FILE_DATA_EXIF);
