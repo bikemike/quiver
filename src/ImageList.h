@@ -73,6 +73,39 @@ public:
 	static void UnregisterActiveCopy(const std::string& dst_uri);
 	static bool GetActiveCopySource(const std::string& dst_uri, std::string& src_uri);
 
+	// RAII guard for active rename tracking - automatically unregisters on destruction
+	class ActiveRenameGuard
+	{
+	public:
+		explicit ActiveRenameGuard(const std::vector<std::pair<std::string, std::string>>& renames)
+			: m_renames(renames) { RegisterActiveRenames(renames); }
+		~ActiveRenameGuard() { UnregisterActiveRenames(m_renames); }
+		ActiveRenameGuard(const ActiveRenameGuard&) = delete;
+		ActiveRenameGuard& operator=(const ActiveRenameGuard&) = delete;
+		ActiveRenameGuard(ActiveRenameGuard&&) = default;
+		ActiveRenameGuard& operator=(ActiveRenameGuard&&) = default;
+
+	private:
+		std::vector<std::pair<std::string, std::string>> m_renames;
+	};
+
+	// RAII guard for active copy tracking
+	class ActiveCopyGuard
+	{
+	public:
+		ActiveCopyGuard(const std::string& src_uri, const std::string& dst_uri)
+			: m_src_uri(src_uri), m_dst_uri(dst_uri) { RegisterActiveCopy(src_uri, dst_uri); }
+		~ActiveCopyGuard() { UnregisterActiveCopy(m_dst_uri); }
+		ActiveCopyGuard(const ActiveCopyGuard&) = delete;
+		ActiveCopyGuard& operator=(const ActiveCopyGuard&) = delete;
+		ActiveCopyGuard(ActiveCopyGuard&&) = default;
+		ActiveCopyGuard& operator=(ActiveCopyGuard&&) = default;
+
+	private:
+		std::string m_src_uri;
+		std::string m_dst_uri;
+	};
+
 	virtual void Remove(unsigned int iIndex);
 	virtual void RemoveRange(unsigned int iStart, unsigned int iEnd);
 
