@@ -2138,6 +2138,9 @@ bool QuiverFile::QuiverFileImpl::HasCachedTimeT() const
 bool QuiverFile::QuiverFileImpl::HasDateMetadata() const
 {
 	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	// const_cast is safe here: ResolveMetadataTimeT() only mutates cache state
+	// (m_bMetadataDateResolved, m_cachedMetadataTimeT) which is logically
+	// part of the object's observable const state (lazy initialization).
 	return const_cast<QuiverFileImpl*>(this)->ResolveMetadataTimeT();
 }
 
@@ -3180,6 +3183,9 @@ bool QuiverFile::ResolveDateTaken() const
 {
 	if (m_QuiverFilePtr)
 	{
+		// const_cast is safe here: ResolveMetadataTimeT() only mutates cache state
+		// (m_bMetadataDateResolved, m_cachedMetadataTimeT) which is logically
+		// part of the object's observable const state (lazy initialization).
 		return const_cast<QuiverFileImpl*>(m_QuiverFilePtr.get())->ResolveMetadataTimeT();
 	}
 	return false;
