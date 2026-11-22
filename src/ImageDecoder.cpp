@@ -101,6 +101,20 @@ static bool is_size_too_large(goffset size)
     return size > 0 && size > (goffset)(500LL * 1024 * 1024);
 }
 
+// Checked multiplication for size calculations to prevent integer overflow
+static bool checked_mul_gsize(gsize a, gsize b, gsize* out)
+{
+    if (a == 0 || b == 0)
+    {
+        *out = 0;
+        return true;
+    }
+    if (a > G_MAXSIZE / b)
+        return false;
+    *out = a * b;
+    return true;
+}
+
 // -------------------------------------------------------------------------
 // Decode Concurrency Limiter
 // -------------------------------------------------------------------------
@@ -214,8 +228,18 @@ namespace
             return false;
         }
 
-        const gsize stride = (gsize)width * 3;
-        rgb = (unsigned char *)g_malloc(stride * (gsize)height);
+        gsize stride = 0;
+        gsize buf_size = 0;
+        if (!checked_mul_gsize((gsize)width, (gsize)3, &stride) ||
+            !checked_mul_gsize(stride, (gsize)height, &buf_size))
+        {
+            jpeg_destroy_decompress(&cinfo);
+            g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                                "Image dimensions too large");
+            return false;
+        }
+
+        rgb = (unsigned char *)g_malloc(buf_size);
         while (cinfo.output_scanline < cinfo.output_height)
         {
             JSAMPROW row = rgb + stride * cinfo.output_scanline;
@@ -278,8 +302,18 @@ namespace
             return NULL;
         }
 
-        const gsize pixel_count = (gsize)width * (gsize)height;
-        std::vector<unsigned char> rgba(pixel_count * 4);
+        gsize pixel_count = 0;
+        gsize rgba_size = 0;
+        gsize stride = 0;
+        if (!checked_mul_gsize((gsize)width, (gsize)height, &pixel_count) ||
+            !checked_mul_gsize(pixel_count, (gsize)4, &rgba_size) ||
+            !checked_mul_gsize((gsize)width, (gsize)4, &stride))
+        {
+            g_free(rgb);
+            return NULL;
+        }
+
+        std::vector<unsigned char> rgba(rgba_size);
         for (gsize i = 0; i < pixel_count; ++i)
         {
             rgba[i * 4] = rgb[i * 3];
@@ -291,7 +325,7 @@ namespace
 
         GBytes *bytes = g_bytes_new(rgba.data(), rgba.size());
         GdkTexture *texture = gdk_memory_texture_new(width, height, GDK_MEMORY_R8G8B8A8,
-                                                     bytes, (gsize)width * 4);
+                                                     bytes, stride);
         g_bytes_unref(bytes);
         if (!texture)
             return NULL;
