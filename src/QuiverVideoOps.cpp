@@ -984,6 +984,9 @@ bool WriteSnapshotExif(const gchar* snap_path,
 
 		if (bHasCreateDate)
 		{
+			// The container creation_time typically represents the END of recording
+			// (when the file was finalized). For Pixel/Android this is confirmed;
+			// for other devices it's often the same. So frame time = end - duration + offset.
 			double frame_timestamp = (double)createDate - duration_sec + offset_sec;
 			time_t frame_time_t = (time_t)std::round(frame_timestamp);
 
