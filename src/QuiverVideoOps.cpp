@@ -117,6 +117,22 @@ static void init_av_logging()
 	});
 }
 
+static std::atomic<bool> s_forceStreamIO{false};
+static std::once_flag s_forceStreamInitFlag;
+
+static bool get_force_stream_io()
+{
+	std::call_once(s_forceStreamInitFlag, []() {
+		const char* force_stream = g_getenv("QUIVER_FORCE_STREAM_IO");
+		if (force_stream != nullptr && *force_stream != '\0' &&
+		    g_ascii_strtoll(force_stream, nullptr, 10) != 0)
+		{
+			s_forceStreamIO.store(true, std::memory_order_relaxed);
+		}
+	});
+	return s_forceStreamIO.load(std::memory_order_relaxed);
+}
+
 
 
 
@@ -373,9 +389,7 @@ static VideoSource open_source(const gchar* uri, VideoAbortFn abort_fn, gpointer
 	 * with a local path.  There is no gvfs trash to test against on an ordinary
 	 * machine, and this is the only way to cover the AVIOContext path - the one
 	 * trashed media actually takes - in CI. */
-	const char* force_stream = g_getenv("QUIVER_FORCE_STREAM_IO");
-	if (force_stream != nullptr && *force_stream != '\0' &&
-	    g_ascii_strtoll(force_stream, nullptr, 10) != 0)
+	if (get_force_stream_io())
 		vs.container->ForceStreaming(true);
 
 	if (!vs.container->Open(uri))
