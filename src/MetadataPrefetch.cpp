@@ -27,6 +27,13 @@ void resolve_thread(GTask* task, gpointer, gpointer taskData, GCancellable*)
 	auto* holder = static_cast<std::shared_ptr<MetadataPrefetch::TaskState>*>(taskData);
 	const std::shared_ptr<MetadataPrefetch::TaskState> state = *holder;
 
+	const gchar* currentUri = state->file.GetURI();
+	if (NULL == currentUri || '\0' == currentUri[0] || 0 != g_strcmp0(currentUri, state->uri.c_str()))
+	{
+		g_task_return_boolean(task, TRUE);
+		return;
+	}
+
 	if (!state->file.IsDateMetadataResolved())
 	{
 		state->file.ResolveDateTaken();

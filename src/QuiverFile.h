@@ -36,6 +36,8 @@ public:
 		QUIVER_FILE_DATA_DB   = 1 << 3,
 	} QuiverDataFlags;
 
+	friend class MetadataPrefetch;
+
 	// Operations
 	
 	QuiverFile();
@@ -176,6 +178,9 @@ public:
 private:
 	class QuiverFileImpl;
 	boost::shared_ptr<QuiverFileImpl> m_QuiverFilePtr;
+
+public:
+	boost::shared_ptr<QuiverFileImpl> GetImpl() const { return m_QuiverFilePtr; }
 
 };
 
