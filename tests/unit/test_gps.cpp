@@ -283,16 +283,18 @@ TEST_CASE("ZoneDetect coordinate to timezone lookup and video time resolution", 
 			time_t t = f.GetTimeT(true);
 			REQUIRE(t > 0);
 
-			struct tm tm_local = {};
-			localtime_r(&t, &tm_local);
+			struct tm tm_utc = {};
+			gmtime_r(&t, &tm_utc);
 
-			// In Vietnam (UTC+7), 08:12:21 UTC is 15:12:21 local time (3:12 PM)
-			REQUIRE(tm_local.tm_hour == 15);
-			REQUIRE(tm_local.tm_min == 12);
-			REQUIRE(tm_local.tm_sec == 21);
-			REQUIRE(tm_local.tm_year == 124); // 2024 - 1900
-			REQUIRE(tm_local.tm_mon == 3);    // April (0-indexed)
-			REQUIRE(tm_local.tm_mday == 3);
+			// Video recorded at 2024-04-03 08:12:21 UTC (container timestamp)
+			// Location is Vietnam (UTC+7), so local time is 15:12:21
+			// The time_t should represent the correct UTC moment: 08:12:21 UTC
+			REQUIRE(tm_utc.tm_hour == 8);
+			REQUIRE(tm_utc.tm_min == 12);
+			REQUIRE(tm_utc.tm_sec == 21);
+			REQUIRE(tm_utc.tm_year == 124); // 2024 - 1900
+			REQUIRE(tm_utc.tm_mon == 3);    // April (0-indexed)
+			REQUIRE(tm_utc.tm_mday == 3);
 
 			g_free(uri);
 		}
