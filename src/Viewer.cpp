@@ -2494,11 +2494,24 @@ static bool viewer_controls_need_reshow(Viewer::ViewerImpl* p)
 	return 0 != p->m_iTimeoutControlsFade && !p->m_bControlsFadingIn;
 }
 
+static bool viewer_window_is_active(Viewer::ViewerImpl* p)
+{
+	if (NULL == p || NULL == p->m_pOverlay || !GTK_IS_WIDGET(p->m_pOverlay))
+		return true;
+	GtkWidget* root = GTK_WIDGET(gtk_widget_get_root(p->m_pOverlay));
+	if (NULL == root || !GTK_IS_WINDOW(root))
+		return true;
+	return FALSE != gtk_window_is_active(GTK_WINDOW(root));
+}
+
 /* Make the overlay bar (and timeline) pickable/rendered again WITHOUT touching
  * opacity: used before a fade-in, which animates the (still low) opacity up
  * to 1.0 to restore a smooth transition instead of a hard pop-in. */
 static void viewer_controls_show(Viewer::ViewerImpl* p)
 {
+	if (!viewer_window_is_active(p))
+		return;
+
 	p->m_bControlsVisible = true;
 	if (p->m_pViewerOverlayBar)
 		gtk_widget_set_visible(p->m_pViewerOverlayBar, TRUE);
@@ -3212,9 +3225,11 @@ timeout_event_motion_notify (gpointer user_data)
 		&& pViewerImpl->IsPointerOverFilmstrip())
 		bKeepVisible = TRUE;
 
-	GtkWidget *root = GTK_WIDGET(gtk_widget_get_root(pViewerImpl->m_pOverlay));
-	if (!bKeepVisible && root && GTK_IS_WINDOW(root) && !gtk_window_is_active(GTK_WINDOW(root)))
-		bKeepVisible = TRUE;
+	if (!viewer_window_is_active(pViewerImpl))
+	{
+		bKeepVisible = FALSE;
+		pViewerImpl->m_bPointerOverOverlayBar = false;
+	}
 
 	if (pViewerImpl->m_ImageListPtr && pViewerImpl->m_ImageListPtr->GetSize() > 0)
 	{
@@ -3600,6 +3615,8 @@ static void viewer_overlay_bar_enter_cb(GtkEventControllerMotion *controller, gd
 {
 	(void)controller; (void)x; (void)y;
 	Viewer::ViewerImpl *p = (Viewer::ViewerImpl *)user_data;
+	if (!viewer_window_is_active(p))
+		return;
 	p->m_bPointerOverOverlayBar = true;
 	p->CancelControlsFade();
 	viewer_controls_show(p);
@@ -3621,7 +3638,7 @@ static void controls_show_on_event_cb(GtkEventControllerMotion *controller, gdou
 {
 	(void)controller; (void)x; (void)y;
 	Viewer::ViewerImpl *p = (Viewer::ViewerImpl *)user_data;
-	if (!viewer_pointer_moved(p))
+	if (!viewer_window_is_active(p) || !viewer_pointer_moved(p))
 	{
 		return;
 	}
@@ -3718,8 +3735,9 @@ viewer_motion_notify(GtkEventControllerMotion *controller, gdouble x, gdouble y,
 		return;
 	}
 
-	if (widget == pViewerImpl->m_pImageView || widget == pViewerImpl->m_pVideoFixed
+	if ((widget == pViewerImpl->m_pImageView || widget == pViewerImpl->m_pVideoFixed
 		|| widget == pViewerImpl->m_pVideoSinkWidget)
+		&& viewer_window_is_active(pViewerImpl))
 	{
 		if (!viewer_pointer_moved(pViewerImpl))
 		{
