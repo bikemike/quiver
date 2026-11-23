@@ -1718,15 +1718,19 @@ static GDateTime* ParseContainerDateString(const gchar* szValue, bool* pbHasOffs
 			{
 				// Check for explicit ±HH:MM or ±HHMM offset at the end
 				// Format: ...HH:MM:SS±HH:MM or ...HH:MM:SS±HHMM
-				const char* pTimeEnd = szValue + len - 6; // potential start of ±HH:MM
-				if (pTimeEnd > szValue && (*pTimeEnd == '+' || *pTimeEnd == '-'))
+				const char* pSign = NULL;
+				if (len >= 6 && (szValue[len - 6] == '+' || szValue[len - 6] == '-'))
+					pSign = szValue + len - 6;
+				else if (len >= 5 && (szValue[len - 5] == '+' || szValue[len - 5] == '-'))
+					pSign = szValue + len - 5;
+
+				if (NULL != pSign && pSign > szValue)
 				{
-					// Verify it looks like an offset: ±HH:MM or ±HHMM
-					const char* p = pTimeEnd + 1;
+					const char* p = pSign + 1;
+					const bool colon = (p[2] == ':');
 					if (g_ascii_isdigit(p[0]) && g_ascii_isdigit(p[1]) &&
-						((p[2] == ':' && g_ascii_isdigit(p[3]) && g_ascii_isdigit(p[4])) ||
-						 (g_ascii_isdigit(p[2]) && g_ascii_isdigit(p[3])))
-					   && (p[5] == '\0' || (pTimeEnd[5] == ':' && p[5] == '\0')))
+						((colon && g_ascii_isdigit(p[3]) && g_ascii_isdigit(p[4]) && p[5] == '\0') ||
+						 (!colon && g_ascii_isdigit(p[2]) && g_ascii_isdigit(p[3]) && p[4] == '\0')))
 					{
 						if (NULL != pbHasOffset) *pbHasOffset = true;
 					}
