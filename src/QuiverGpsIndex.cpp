@@ -142,8 +142,8 @@ std::vector<QuiverGpsIndex::Cluster> QuiverGpsIndex::ClusterPoints(
 	const double worldWidth = kTileSize * std::pow(2.0, std::max(0.0, zoom));
 	const double cell = std::max(1.0, clusterRadius);
 
-	// bucket key -> index into result
-	std::map<std::pair<long long, long long>, std::size_t> cells;
+	// bucket key -> indices into result
+	std::map<std::pair<long long, long long>, std::vector<std::size_t>> cells;
 
 	for (std::size_t i = 0; i < points.size(); i++)
 	{
@@ -168,14 +168,18 @@ std::vector<QuiverGpsIndex::Cluster> QuiverGpsIndex::ClusterPoints(
 				{
 					continue;
 				}
-				const Cluster& c = result[it->second];
-				const double ccx = LonToWorldX(c.lon, worldWidth);
-				const double ccy = LatToWorldY(c.lat, worldWidth);
-				const double dist = std::hypot(px - ccx, py - ccy);
-				if (dist <= clusterRadius)
+				for (std::size_t candidate : it->second)
 				{
-					clusterIndex = it->second;
-					found = true;
+					const Cluster& c = result[candidate];
+					const double ccx = LonToWorldX(c.lon, worldWidth);
+					const double ccy = LatToWorldY(c.lat, worldWidth);
+					const double dist = std::hypot(px - ccx, py - ccy);
+					if (dist <= clusterRadius)
+					{
+						clusterIndex = candidate;
+						found = true;
+						break;
+					}
 				}
 			}
 		}
@@ -191,7 +195,7 @@ std::vector<QuiverGpsIndex::Cluster> QuiverGpsIndex::ClusterPoints(
 			c.representativeURI = p.uri;
 			clusterIndex = result.size();
 			result.push_back(std::move(c));
-			cells[std::make_pair(cx, cy)] = clusterIndex;
+			cells[std::make_pair(cx, cy)].push_back(clusterIndex);
 		}
 
 		Cluster& c = result[clusterIndex];
@@ -212,7 +216,9 @@ std::vector<QuiverGpsIndex::Cluster> QuiverGpsIndex::ClusterPoints(
 
 		/* Remember this cell too, so later points that fall just inside it
 		 * (but outside the seed cell) still find the merged cluster. */
-		cells.emplace(std::make_pair(cx, cy), clusterIndex);
+		std::vector<std::size_t>& bucket = cells[std::make_pair(cx, cy)];
+		if (std::find(bucket.begin(), bucket.end(), clusterIndex) == bucket.end())
+			bucket.push_back(clusterIndex);
 	}
 
 	return result;

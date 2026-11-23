@@ -8,6 +8,7 @@
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 
+#include <cmath>
 #include <list>
 #include <string>
 #include <unistd.h>
@@ -123,6 +124,40 @@ TEST_CASE("QuiverGpsIndex clusters nearby points and separates far ones", "[gps_
 	REQUIRE(z14.size() == 3);
 	for (const auto& cluster : z14)
 		REQUIRE(cluster.count == 1);
+}
+
+TEST_CASE("QuiverGpsIndex keeps multiple clusters in one cell", "[gps_index]")
+{
+	const double worldWidth = 256.0; // zoom 0
+	auto at = [worldWidth](double px, double py) {
+		QuiverGpsIndex::Point p;
+		p.lon = px / worldWidth * 360.0 - 180.0;
+		const double merc = M_PI * (1.0 - 2.0 * py / worldWidth);
+		p.lat = (2.0 * std::atan(std::exp(merc)) - M_PI / 2.0) * 180.0 / M_PI;
+		return p;
+	};
+
+	// The first two points share a cell but are farther apart than the
+	// cluster radius.  The third is next to the first; it must still find
+	// that cluster after the second one was added to the same cell.
+	std::vector<QuiverGpsIndex::Point> points = {
+		at(100.0, 100.0), at(140.0, 140.0), at(99.0, 99.0)
+	};
+	const auto clusters = QuiverGpsIndex::ClusterPoints(points, 0.0, 48.0);
+	REQUIRE(clusters.size() == 2);
+
+	bool foundMerged = false;
+	for (const auto& cluster : clusters)
+	{
+		if (cluster.count == 2)
+		{
+			foundMerged = true;
+			REQUIRE(cluster.points.size() == 2);
+			REQUIRE(cluster.points[0] == 0);
+			REQUIRE(cluster.points[1] == 2);
+		}
+	}
+	REQUIRE(foundMerged);
 }
 
 TEST_CASE("QuiverGpsIndex handles empty and single point sets", "[gps_index]")
