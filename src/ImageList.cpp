@@ -833,10 +833,9 @@ static gboolean timeout_path_changed(gpointer user_data)
 
 				qitr->SetURI(dst_uri.c_str());
 				bNeedsSort = true;
-				if (!bContentsChanged)
-				{
-					impl->m_pImageList->EmitItemChangedEvent(qitr - impl->m_QuiverFileList.begin());
-				}
+				/* A rename changes the URI key used by filtered views.  Report it
+				 * as a contents change so their master index is invalidated. */
+				bContentsChanged = true;
 			}
 			else
 			{

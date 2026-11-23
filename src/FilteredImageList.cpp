@@ -36,7 +36,7 @@ public:
 		 * save, thumbnail update, ...) does not change that mapping, so
 		 * invalidating here made every metadata/thumbnail event rebuild a
 		 * 60k-entry URI map on the next browser selection query.  Renames
-		 * invalidate explicitly through ApplyRenames(). */
+		 * invalidate through ApplyRenames() or the contents-change event. */
 		m_Owner->EmitItemChangedEvent(event->GetIndex());
 	}
 	void HandleLoadProgress(double fraction, int current, int total) override
