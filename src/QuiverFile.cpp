@@ -450,14 +450,11 @@ public:
 	 * metadata mutex).
 	 *
 	 * Lock ordering (to avoid deadlock):
-	 *   1. m_MetadataMutex (recursive_mutex) - MUST be acquired first
-	 *   2. m_GpsMutex (mutex) - acquired second, never while holding m_MetadataMutex
+	 *   1. m_GpsMutex - acquired first when both locks are needed
+	 *   2. m_MetadataMutex - acquired second, e.g. ResolveGps() reading EXIF
 	 *
-	 * ResolveMetadataForIndex() acquires m_GpsMutex in ResolveGps() then
-	 * m_MetadataMutex in ResolveMetadataTimeT() - this follows the order above
-	 * because m_GpsMutex is released before m_MetadataMutex is acquired.
-	 * GetExifData() acquires m_MetadataMutex and must not call ResolveGps()
-	 * while holding it.
+	 * Never acquire m_GpsMutex while holding m_MetadataMutex.  Metadata edits
+	 * only clear the atomic resolved flag, so they do not need m_GpsMutex.
 	 */
 	mutable std::mutex m_GpsMutex;
 	mutable std::atomic<bool> m_bGpsResolved{false};
