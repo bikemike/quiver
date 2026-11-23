@@ -265,6 +265,8 @@ TEST_CASE("ExternalTool command placeholder expansion", "[unit][tools][fast]")
 
         CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool --file=\"%f\"", files, directories)) == expected);
         CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool --file='%f'", files, directories)) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool \"--file=%f\"", files, directories)) == expected);
+        CHECK(ParseShellCommand(ExternalTool::ExpandCommand("tool '--file=%f'", files, directories)) == expected);
     }
 
     SECTION("Multiple files with spaces are passed as separate arguments")

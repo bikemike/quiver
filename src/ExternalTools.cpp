@@ -5,6 +5,7 @@
 #include <sstream>
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 #include "QuiverStockIcons.h"
 
@@ -63,6 +64,7 @@ std::string ExternalTool::ExpandCommand(const std::string& command,
 
 	std::string expanded;
 	expanded.reserve(command.size() + fileArguments.size() + directoryArguments.size());
+	std::vector<std::pair<char, size_t>> openQuotes;
 
 	for (size_t pos = 0; pos < command.size();)
 	{
@@ -78,25 +80,35 @@ std::string ExternalTool::ExpandCommand(const std::string& command,
 
 		if (replacement == nullptr)
 		{
-			expanded += command[pos++];
+			const char c = command[pos];
+			if (!openQuotes.empty())
+			{
+				if (c == openQuotes.back().first)
+					openQuotes.pop_back();
+			}
+			else if (c == '"' || c == '\'')
+			{
+				openQuotes.push_back({ c, expanded.size() });
+			}
+			expanded += c;
+			++pos;
 			continue;
 		}
 
 		size_t tokenEnd = pos + 2;
 
-		// Existing configurations commonly write "%f" or '%f'. The replacement
-		// is already shell-quoted, so drop a matching pair of user-supplied
-		// quotes around the whole placeholder to avoid double quoting.
-		if (pos > 0 && tokenEnd < command.size())
+		// Existing configurations commonly quote the placeholder, either
+		// around just the token ("%f") or around the whole argument
+		// ("--file=%f"). The replacement is already shell-quoted, so drop a
+		// matching pair of user-supplied quotes to avoid double quoting.
+		if (tokenEnd < command.size() && !openQuotes.empty() &&
+			command[tokenEnd] == openQuotes.back().first)
 		{
-			const char before = command[pos - 1];
-			const char after = command[tokenEnd];
-			if ((before == '"' && after == '"') || (before == '\'' && after == '\''))
+			const size_t openIndex = openQuotes.back().second;
+			if (openIndex < expanded.size() && expanded[openIndex] == command[tokenEnd])
 			{
-				if (!expanded.empty() && expanded.back() == before)
-				{
-					expanded.pop_back();
-				}
+				expanded.erase(openIndex, 1);
+				openQuotes.pop_back();
 				++tokenEnd;
 			}
 		}
