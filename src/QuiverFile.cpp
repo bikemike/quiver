@@ -618,12 +618,15 @@ void QuiverFile::QuiverFileImpl::Init(const gchar *uri, GFileInfo *info)
 	m_cachedMetadataTimeT = 0;
 	m_bMetadataDateResolved.store(false);
 
-	m_bGpsResolved.store(false);
-	m_bHasGps = false;
-	m_dGpsLat = 0.0;
-	m_dGpsLon = 0.0;
-	m_bGpsHasAlt = false;
-	m_dGpsAlt = 0.0;
+	{
+		std::lock_guard<std::mutex> lock(m_GpsMutex);
+		m_bGpsResolved.store(false);
+		m_bHasGps = false;
+		m_dGpsLat = 0.0;
+		m_dGpsLon = 0.0;
+		m_bGpsHasAlt = false;
+		m_dGpsAlt = 0.0;
+	}
 }
 
 const char* QuiverFile::QuiverFileImpl::GetMimeType()
@@ -2211,7 +2214,9 @@ bool QuiverFile::QuiverFileImpl::ResolveGps()
 
 bool QuiverFile::QuiverFileImpl::GetGPSCoordinates(double& outLat, double& outLon, bool& outHasAlt, double& outAlt)
 {
-	if (!ResolveGps())
+	ResolveGps();
+	std::lock_guard<std::mutex> lock(m_GpsMutex);
+	if (!m_bGpsResolved.load() || !m_bHasGps)
 	{
 		return false;
 	}
@@ -2232,6 +2237,7 @@ bool QuiverFile::QuiverFileImpl::HasCachedGPS() const
 bool QuiverFile::QuiverFileImpl::GetCachedGPSCoordinates(double& outLat,
 	double& outLon, bool& outHasAlt, double& outAlt) const
 {
+	std::lock_guard<std::mutex> lock(m_GpsMutex);
 	if (!m_bGpsResolved.load() || !m_bHasGps)
 		return false;
 	outLat = m_dGpsLat;
