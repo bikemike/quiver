@@ -1555,16 +1555,16 @@ void QuiverFile::QuiverFileImpl::LoadExifDataInternal(bool keepOriginal)
         {
             // Limit concurrent Exiv2 parses to avoid global mutex bottleneck
             g_exiv2Semaphore.acquire();
-            /* GioBasicIo: works for URIs with no local path (trash:///, ...),
-             * so nothing gets copied to a staging directory */
-#if EXIV2_TEST_VERSION(0, 28, 0)
-            auto image = Exiv2::ImageFactory::open(std::move(io));
-#else
-            auto image = Exiv2::ImageFactory::open(io);
-#endif
-            if (nullptr != image.get())
+            try
             {
-                try
+                /* GioBasicIo: works for URIs with no local path (trash:///, ...),
+                 * so nothing gets copied to a staging directory */
+#if EXIV2_TEST_VERSION(0, 28, 0)
+                auto image = Exiv2::ImageFactory::open(std::move(io));
+#else
+                auto image = Exiv2::ImageFactory::open(io);
+#endif
+                if (nullptr != image.get())
                 {
                     image->readMetadata();
 
@@ -1605,10 +1605,10 @@ void QuiverFile::QuiverFileImpl::LoadExifDataInternal(bool keepOriginal)
                         m_IptcData = std::make_shared<const Exiv2::IptcData>(std::move(iptc));
                     }
                 }
-                catch (...)
-                {
-                    // unreadable metadata counts as no-exif
-                }
+            }
+            catch (...)
+            {
+                // unreadable metadata counts as no-exif
             }
             g_exiv2Semaphore.release();
         }
