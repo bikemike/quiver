@@ -1019,11 +1019,14 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 	const char* uriPtr = uri.c_str();
 	const char* mimePtr = mimeType.empty() ? NULL : mimeType.c_str();
-	auto is_current = [this, &uri, generation, orientationGeneration]() {
-		std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	auto is_current_locked = [this, &uri, generation, orientationGeneration]() {
 		return m_nReloadGeneration == generation &&
 			m_nThumbnailOrientationGeneration == orientationGeneration &&
 			NULL != m_szURI && 0 == g_strcmp0(m_szURI, uri.c_str());
+	};
+	auto is_current = [this, &is_current_locked]() {
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
+		return is_current_locked();
 	};
 	auto set_dimensions = [this, &uri, generation](int w, int h) {
 		if (w <= 0 || h <= 0)
@@ -1338,34 +1341,41 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	g_free(thumb_path);
 
 
-	if (NULL != thumb_texture && !is_current())
-	{
-		g_object_unref(thumb_texture);
-		thumb_texture = NULL;
-	}
-
 	if (NULL != thumb_texture)
 	{
-		c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(
-			ThumbnailCacheKey(uriPtr, orientation), thumb_texture);
-		m_mapThumbnailExists[thumbSize->size] = true;
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
+		if (is_current_locked())
+		{
+			c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(
+				ThumbnailCacheKey(uriPtr, orientation), thumb_texture);
+			m_mapThumbnailExists[thumbSize->size] = true;
+		}
+		else
+		{
+			g_object_unref(thumb_texture);
+			thumb_texture = NULL;
+		}
 	}
-	else if (is_current())
+	else
 	{
-		if (0 < tv_sec)
+		bool current = false;
+		{
+			std::lock_guard<std::mutex> lock(m_MetadataMutex);
+			current = is_current_locked();
+			if (current && 0 >= tv_sec)
+			{
+				/* No mtime to key a marker on, so nothing else would stop this
+				 * from being retried on every repaint for the whole session. */
+				m_bThumbloadFail = true;
+			}
+		}
+		if (current && 0 < tv_sec)
 		{
 			/* The marker records the failure against this file's mtime, so the
 			 * skip above suppresses retries until the file actually changes.
 			 * That is the retry policy; latching the flag as well would make
 			 * the marker pointless. */
 			quiver_thumbnail_write_fail_marker(uriPtr, thumbSize->name, tv_sec);
-		}
-		else
-		{
-			/* No mtime to key a marker on, so nothing else would stop this from
-			 * being retried on every repaint for the whole session.  This is the
-			 * only case the flag is still needed for. */
-			m_bThumbloadFail = true;
 		}
 	}
 
@@ -1482,7 +1492,10 @@ void QuiverFile::QuiverFileImpl::Reload()
         g_remove(legacy_thumb_path);
         g_free(legacy_thumb_path);
     }
-    m_mapThumbnailExists.clear();
+    {
+        std::lock_guard<std::mutex> lock(m_MetadataMutex);
+        m_mapThumbnailExists.clear();
+    }
 
     /* Re-initialize with the fresh file info.  Init() will adopt the
      * reference we took above. */
@@ -3284,7 +3297,11 @@ void QuiverFile::RemoveCachedThumbnail(int iSize /* = 0*/)
 		g_free (legacy_thumb_path);
 	}
 
-	m_QuiverFilePtr->m_mapThumbnailExists.clear();
+	{
+		std::lock_guard<std::mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
+		if (NULL != m_QuiverFilePtr->m_szURI && 0 == g_strcmp0(m_QuiverFilePtr->m_szURI, uri.c_str()))
+			m_QuiverFilePtr->m_mapThumbnailExists.clear();
+	}
 
 	for (unsigned int i = 0; i < G_N_ELEMENTS(ThumbnailSizes); i++)
 	{
