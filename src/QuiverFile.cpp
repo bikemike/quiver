@@ -352,7 +352,28 @@ public:
 		return m_pGFileInfo ? g_file_info_get_size(m_pGFileInfo) : (goffset)-1;
 	}
 	
-// variables	
+// Internal methods (assume m_MetadataMutex is already held)
+private:
+    void LoadExifDataInternal(bool keepOriginal);
+    void ReleaseMetadataIfNotModifiedInternal();
+    int GetOrientationInternal();
+    bool ResolveMetadataTimeTInternal();
+    bool ResolveMetadataForIndexInternal();
+    std::shared_ptr<Exiv2::ExifData> GetExifDataInternal(bool keepOriginal);
+    std::shared_ptr<const Exiv2::ExifData> GetExifDataOriginalInternal();
+    std::shared_ptr<const Exiv2::XmpData> GetXmpDataInternal();
+    std::shared_ptr<const Exiv2::IptcData> GetIptcDataInternal();
+    int GetOrientationInternal() const;
+    bool HasDateMetadataInternal() const;
+    time_t GetTimeTInternal(bool fromExif);
+    bool GetCachedDateTakenInternal(time_t& outTime) const;
+    GFileInfo* GetFileInfoInternal();
+    const char* GetMimeTypeInternal();
+    bool IsVideoInternal();
+    bool SetExifDataInternal(std::shared_ptr<Exiv2::ExifData> pExifData);
+
+public:
+// variables
 	gchar* m_szURI;
 	gchar* m_szMimeType;
 	GFileInfo* m_pGFileInfo;
@@ -371,7 +392,7 @@ public:
 	std::shared_ptr<const Exiv2::XmpData> m_XmpData;
 	std::shared_ptr<const Exiv2::IptcData> m_IptcData;
 
- 	mutable std::recursive_mutex m_MetadataMutex;
+	mutable std::mutex m_MetadataMutex;
  	
 	IptcData* m_pIPTCData;
 	DBData* m_pDBData;
@@ -586,18 +607,68 @@ void QuiverFile::QuiverFileImpl::Init(const gchar *uri, GFileInfo *info)
 
 const char* QuiverFile::QuiverFileImpl::GetMimeType()
 {
-	if (NULL == m_szMimeType)
-	{
-		GFileInfo *pInfo = GetFileInfo();
-		
-		if (NULL != pInfo)
-		{
-			const char* pContentType = g_file_info_get_content_type(pInfo);
-			m_szMimeType = g_content_type_get_mime_type(pContentType);
-		}
-	}
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
+    return GetMimeTypeInternal();
+}
 
-	return m_szMimeType;
+const char* QuiverFile::QuiverFileImpl::GetMimeTypeInternal()
+{
+    if (NULL == m_szMimeType)
+    {
+        GFileInfo *pInfo = GetFileInfoInternal();
+
+        if (NULL != pInfo)
+        {
+            const char* pContentType = g_file_info_get_content_type(pInfo);
+            m_szMimeType = g_content_type_get_mime_type(pContentType);
+        }
+    }
+
+    return m_szMimeType;
+}
+
+bool QuiverFile::QuiverFileImpl::IsVideo()
+{
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
+    return IsVideoInternal();
+}
+
+bool QuiverFile::QuiverFileImpl::IsVideoInternal()
+{
+    const char* mime = GetMimeTypeInternal();
+    if (NULL != mime)
+    {
+        if (g_str_has_prefix(mime, "video/"))
+            return true;
+        if (0 == strcmp(mime, "application/x-matroska") ||
+            0 == strcmp(mime, "application/ogg") ||
+            0 == strcmp(mime, "application/vnd.rn-realmedia") ||
+            0 == strcmp(mime, "application/vnd.ms-asf") ||
+            0 == strcmp(mime, "application/x-ms-wmv"))
+        {
+            return true;
+        }
+    }
+
+    if (NULL != m_szURI)
+    {
+        const char* dot = strrchr(m_szURI, '.');
+        if (NULL != dot)
+        {
+            std::string ext = dot;
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext == ".mp4" || ext == ".mkv" || ext == ".avi" || ext == ".mov" ||
+                ext == ".wmv" || ext == ".flv" || ext == ".webm" || ext == ".ts" ||
+                ext == ".m2ts" || ext == ".mts" || ext == ".vob" || ext == ".ogv" ||
+                ext == ".3gp" || ext == ".rm" || ext == ".rmvb" || ext == ".asf" ||
+                ext == ".divx")
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 std::string QuiverFile::QuiverFileImpl::GetFileName() const
@@ -609,7 +680,12 @@ std::string QuiverFile::QuiverFileImpl::GetFileName() const
 
 GFileInfo* QuiverFile::QuiverFileImpl::GetFileInfo()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetFileInfoInternal();
+}
+
+GFileInfo* QuiverFile::QuiverFileImpl::GetFileInfoInternal()
+{
 	GFileInfo* gFileInfo = NULL;
 
 	if ((m_fDataExists & QUIVER_FILE_DATA_INFO) && m_pGFileInfo)
@@ -679,16 +755,16 @@ QuiverFile::QuiverFileImpl::~QuiverFileImpl()
 
 GdkTexture * QuiverFile::QuiverFileImpl::GetExifThumbnailTexture()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
 
-	if (IsVideo() || (m_bExifThumbTried && !m_bHasExifThumb))
-	{
-		return NULL;
-	}
+    if (IsVideoInternal() || (m_bExifThumbTried && !m_bHasExifThumb))
+    {
+        return NULL;
+    }
 
 	GdkTexture *thumb_texture = NULL;
 	bool bWasExifLoaded = (m_fDataLoaded & QUIVER_FILE_DATA_EXIF) != 0;
-	LoadExifData();
+	LoadExifDataInternal(false);
 
 	if (m_fDataExists & QUIVER_FILE_DATA_EXIF && NULL != m_ExifData.get())
 	{
@@ -720,7 +796,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetExifThumbnailTexture()
 
 	if (!bWasExifLoaded)
 	{
-		ReleaseMetadataIfNotModified();
+		ReleaseMetadataIfNotModifiedInternal();
 	}
 
 	m_bExifThumbTried = true;
@@ -762,7 +838,7 @@ GdkPixbuf * QuiverFile::QuiverFileImpl::GetExifThumbnail()
 
 bool QuiverFile::QuiverFileImpl::HasThumbnail(int iSize)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
 	bool bExists = false;
 	ThumbnailSize* thumbSize = NULL;
 	
@@ -879,53 +955,53 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	int height = -1;
 	int orientation = 1;
 
-	{
-		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-		if (IsFolder())
-			return NULL;
+{
+        std::lock_guard<std::mutex> lock(m_MetadataMutex);
+        if (IsFolder())
+            return NULL;
 
-		GFileInfo* gFileInfo = GetFileInfo();
-		if (NULL != gFileInfo)
-		{
-			bHaveFileInfo = TRUE;
-			fileSize = g_file_info_get_size(gFileInfo);
-			GDateTime* datetime = g_file_info_get_modification_date_time(gFileInfo);
-			if (NULL != datetime)
-			{
-				fileMtime = g_date_time_to_unix(datetime);
-				g_date_time_unref(datetime);
-			}
-		}
-		if (NULL != m_szURI)
-		{
-			uri = m_szURI;
-		}
-		filepath = GetFilePath();
-		const char* mime = GetMimeType();
-		if (NULL != mime)
-		{
-			mimeType = mime;
-		}
-		bVideo = IsVideo();
-		bExifLoaded = (0 != (m_fDataLoaded & QUIVER_FILE_DATA_EXIF));
-		bThumbloadFail = m_bThumbloadFail;
-		generation = m_nReloadGeneration;
-		width = m_iWidth;
-		height = m_iHeight;
-		orientation = m_iOrientation;
-	}
+        GFileInfo* gFileInfo = GetFileInfoInternal();
+        if (NULL != gFileInfo)
+        {
+            bHaveFileInfo = TRUE;
+            fileSize = g_file_info_get_size(gFileInfo);
+            GDateTime* datetime = g_file_info_get_modification_date_time(gFileInfo);
+            if (NULL != datetime)
+            {
+                fileMtime = g_date_time_to_unix(datetime);
+                g_date_time_unref(datetime);
+            }
+        }
+        if (NULL != m_szURI)
+        {
+            uri = m_szURI;
+        }
+        filepath = GetFilePath();
+        const char* mime = GetMimeTypeInternal();
+        if (NULL != mime)
+        {
+            mimeType = mime;
+        }
+        bVideo = IsVideoInternal();
+        bExifLoaded = (0 != (m_fDataLoaded & QUIVER_FILE_DATA_EXIF));
+        bThumbloadFail = m_bThumbloadFail;
+        generation = m_nReloadGeneration;
+        width = m_iWidth;
+        height = m_iHeight;
+        orientation = m_iOrientation;
+    }
 
 	const char* uriPtr = uri.c_str();
 	const char* mimePtr = mimeType.empty() ? NULL : mimeType.c_str();
 	auto is_current = [this, &uri, generation]() {
-		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
 		return m_nReloadGeneration == generation && NULL != m_szURI &&
 			0 == g_strcmp0(m_szURI, uri.c_str());
 	};
 	auto set_dimensions = [this, &uri, generation](int w, int h) {
 		if (w <= 0 || h <= 0)
 			return;
-		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
 		if (m_nReloadGeneration != generation || NULL == m_szURI ||
 			0 != g_strcmp0(m_szURI, uri.c_str()))
 			return;
@@ -935,7 +1011,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	auto fill_unknown_dimensions = [this, &uri, generation](int w, int h) {
 		if (w <= 0 || h <= 0)
 			return;
-		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
 		if (m_nReloadGeneration != generation || NULL == m_szURI ||
 			0 != g_strcmp0(m_szURI, uri.c_str()))
 			return;
@@ -947,7 +1023,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	auto fill_unknown_orientation = [this, &uri, generation](int value) {
 		if (value < 1 || value > 8)
 			return;
-		std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
 		if (m_nReloadGeneration != generation || NULL == m_szURI ||
 			0 != g_strcmp0(m_szURI, uri.c_str()))
 			return;
@@ -1318,159 +1394,187 @@ void QuiverFile::QuiverFileImpl::SaveThumbnail(GdkPixbuf* pixbuf, const char* ur
 
 void QuiverFile::QuiverFileImpl::Reload()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-	++m_nReloadGeneration;
+    std::string strURI;
+    GFileInfo* pNewInfo = NULL;
 
-	std::string strURI = m_szURI;
-	
-	if (NULL != m_pGFileInfo)
-	{
-		g_object_unref(m_pGFileInfo);
-		m_pGFileInfo = NULL;
-	}
-	
-	delete [] m_szURI;
-	m_szURI = NULL;
+    {
+        std::lock_guard<std::mutex> lock(m_MetadataMutex);
+        ++m_nReloadGeneration;
 
-	if (m_ExifData)
-		MemCounterAdd(g_memLiveExif, -1);
-	if (m_ExifDataOriginal)
-		MemCounterAdd(g_memLiveExifOriginal, -1);
-	if (m_XmpData)
-		MemCounterAdd(g_memLiveXmp, -1);
-	if (m_IptcData)
-		MemCounterAdd(g_memLiveIptc, -1);
-	m_ExifData.reset();
-	m_ExifDataOriginal.reset();
-	/* EXIF is about to be re-parsed, so the cached decoded thumbnail may
-	 * no longer describe this file. */
-	m_bExifThumbTried = false;
-	m_bHasExifThumb = false;
-	m_XmpData.reset();
-	m_IptcData.reset();
-	
-	unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
-	for (unsigned int i = 0 ; i < n_elements; i++)
-	{
-		c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(strURI);
-		gchar *thumb_path = quiver_thumbnail_path_for_uri(strURI.c_str(), ThumbnailSizes[i].name);
-		g_remove(thumb_path);
-		g_free(thumb_path);
-		gchar *legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(strURI.c_str(), ThumbnailSizes[i].name);
-		g_remove(legacy_thumb_path);
-		g_free(legacy_thumb_path);
-	}
+        if (NULL != m_szURI)
+        {
+            strURI = m_szURI;
+        }
 
-	Init(strURI.c_str(), NULL);
+        if (NULL != m_pGFileInfo)
+        {
+            g_object_unref(m_pGFileInfo);
+            m_pGFileInfo = NULL;
+        }
+
+        delete [] m_szURI;
+        m_szURI = NULL;
+
+        if (m_ExifData)
+            MemCounterAdd(g_memLiveExif, -1);
+        if (m_ExifDataOriginal)
+            MemCounterAdd(g_memLiveExifOriginal, -1);
+        if (m_XmpData)
+            MemCounterAdd(g_memLiveXmp, -1);
+        if (m_IptcData)
+            MemCounterAdd(g_memLiveIptc, -1);
+        m_ExifData.reset();
+        m_ExifDataOriginal.reset();
+        /* EXIF is about to be re-parsed, so the cached decoded thumbnail may
+         * no longer describe this file. */
+        m_bExifThumbTried = false;
+        m_bHasExifThumb = false;
+        m_XmpData.reset();
+        m_IptcData.reset();
+
+        /* Fetch fresh file info while we still hold the lock, so Init()
+         * doesn't need to call GetFileInfo() (which would deadlock). */
+        pNewInfo = GetFileInfoInternal();
+        if (NULL != pNewInfo)
+        {
+            g_object_ref(pNewInfo);
+        }
+    }
+
+    /* Clear thumbnails for the old URI - do this outside the lock to avoid
+     * holding it during filesystem operations. */
+    unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
+    for (unsigned int i = 0 ; i < n_elements; i++)
+    {
+        c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(strURI);
+        gchar *thumb_path = quiver_thumbnail_path_for_uri(strURI.c_str(), ThumbnailSizes[i].name);
+        g_remove(thumb_path);
+        g_free(thumb_path);
+        gchar *legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(strURI.c_str(), ThumbnailSizes[i].name);
+        g_remove(legacy_thumb_path);
+        g_free(legacy_thumb_path);
+    }
+
+    /* Re-initialize with the fresh file info.  Init() will adopt the
+     * reference we took above. */
+    Init(strURI.c_str(), pNewInfo);
 }
 
 
 void QuiverFile::QuiverFileImpl::LoadExifData(bool keepOriginal)
 {
-	static std::once_flag s_exiv2_init;
-	std::call_once(s_exiv2_init, []() {
-		Exiv2::LogMsg::setLevel(Exiv2::LogMsg::mute);
-	});
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	LoadExifDataInternal(keepOriginal);
+}
 
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+void QuiverFile::QuiverFileImpl::LoadExifDataInternal(bool keepOriginal)
+{
+    static std::once_flag s_exiv2_init;
+    std::call_once(s_exiv2_init, []() {
+        Exiv2::LogMsg::setLevel(Exiv2::LogMsg::mute);
+    });
 
-	/* Read-only metadata users (date/GPS indexing, property views, thumbnails)
-	 * do not need the load-time snapshot.  Only an edit/save path asks for it,
-	 * via GetExifDataOriginal(), because that is the only place that has to
-	 * diff what the user changed against what was on disk. */
-	if (keepOriginal && (m_fDataLoaded & QUIVER_FILE_DATA_EXIF) &&
-		!m_ExifDataOriginal && m_ExifData &&
-		!(m_fDataModified & QUIVER_FILE_DATA_EXIF))
-	{
-		m_ExifDataOriginal =
-			std::make_shared<Exiv2::ExifData>(*m_ExifData);
-		MemCounterAdd(g_memLiveExifOriginal, 1);
-	}
+    /* Read-only metadata users (date/GPS indexing, property views, thumbnails)
+     * do not need the load-time snapshot.  Only an edit/save path asks for it,
+     * via GetExifDataOriginal(), because that is the only place that has to
+     * diff what the user changed against what was on disk. */
+    if (keepOriginal && (m_fDataLoaded & QUIVER_FILE_DATA_EXIF) &&
+        !m_ExifDataOriginal && m_ExifData &&
+        !(m_fDataModified & QUIVER_FILE_DATA_EXIF))
+    {
+        m_ExifDataOriginal =
+            std::make_shared<Exiv2::ExifData>(*m_ExifData);
+        MemCounterAdd(g_memLiveExifOriginal, 1);
+    }
 
-	if (NULL != m_szURI && !( m_fDataLoaded & QUIVER_FILE_DATA_EXIF ) )
-	{
-		if (IsVideo())
-		{
-			m_fDataLoaded = (QuiverDataFlags)(m_fDataLoaded | QUIVER_FILE_DATA_EXIF);
-			return;
-		}
+    if (NULL != m_szURI && !( m_fDataLoaded & QUIVER_FILE_DATA_EXIF ) )
+    {
+        if (IsVideoInternal())
+        {
+            m_fDataLoaded = (QuiverDataFlags)(m_fDataLoaded | QUIVER_FILE_DATA_EXIF);
+            return;
+        }
 
-		GFile *gfile = g_file_new_for_uri(m_szURI);
-		auto io = GioBasicIo::open(gfile, m_szURI);
-		if (nullptr != gfile)
-		{
-			g_object_unref(gfile);
-		}
-		if (nullptr != io.get())
-		{
-			try
-			{
-				// Limit concurrent Exiv2 parses to avoid global mutex bottleneck
-				g_exiv2Semaphore.acquire();
-				/* GioBasicIo: works for URIs with no local path (trash:///, ...),
-				 * so nothing gets copied to a staging directory */
+        GFile *gfile = g_file_new_for_uri(m_szURI);
+        auto io = GioBasicIo::open(gfile, m_szURI);
+        if (nullptr != gfile)
+        {
+            g_object_unref(gfile);
+        }
+        if (nullptr != io.get())
+        {
+            // Limit concurrent Exiv2 parses to avoid global mutex bottleneck
+            g_exiv2Semaphore.acquire();
+            /* GioBasicIo: works for URIs with no local path (trash:///, ...),
+             * so nothing gets copied to a staging directory */
 #if EXIV2_TEST_VERSION(0, 28, 0)
-				auto image = Exiv2::ImageFactory::open(std::move(io));
+            auto image = Exiv2::ImageFactory::open(std::move(io));
 #else
-				auto image = Exiv2::ImageFactory::open(io);
+            auto image = Exiv2::ImageFactory::open(io);
 #endif
-				if (nullptr != image.get())
-				{
-					image->readMetadata();
+            if (nullptr != image.get())
+            {
+                try
+                {
+                    image->readMetadata();
 
-					Exiv2::ExifData exifData = image->exifData();
-					if (!exifData.empty())
-					{
-						if (!m_ExifData)
-							MemCounterAdd(g_memLiveExif, 1);
-						m_ExifData =
-							std::make_shared<Exiv2::ExifData>(std::move(exifData));
-						m_fDataExists =
-							(QuiverDataFlags)(m_fDataExists | QUIVER_FILE_DATA_EXIF);
+                    Exiv2::ExifData exifData = image->exifData();
+                    if (!exifData.empty())
+                    {
+                        if (!m_ExifData)
+                            MemCounterAdd(g_memLiveExif, 1);
+                        m_ExifData =
+                            std::make_shared<Exiv2::ExifData>(std::move(exifData));
+                        m_fDataExists =
+                            (QuiverDataFlags)(m_fDataExists | QUIVER_FILE_DATA_EXIF);
 
-						/* the "did the user edit anything" baseline; allocated
-						 * only when an edit/save path explicitly asks for it */
-						if (keepOriginal && !m_ExifDataOriginal)
-						{
-							m_ExifDataOriginal =
-								std::make_shared<Exiv2::ExifData>(*m_ExifData);
-							MemCounterAdd(g_memLiveExifOriginal, 1);
-						}
-					}
+                        /* the "did the user edit anything" baseline; allocated
+                         * only when an edit/save path explicitly asks for it */
+                        if (keepOriginal && !m_ExifDataOriginal)
+                        {
+                            m_ExifDataOriginal =
+                                std::make_shared<Exiv2::ExifData>(*m_ExifData);
+                            MemCounterAdd(g_memLiveExifOriginal, 1);
+                        }
+                    }
 
-					/* taken from the parse just done, not from another one */
-					auto xmp = image->xmpData();
-					if (!xmp.empty())
-					{
-						if (!m_XmpData)
-							MemCounterAdd(g_memLiveXmp, 1);
-						m_XmpData = std::make_shared<const Exiv2::XmpData>(std::move(xmp));
-					}
+                    /* taken from the parse just done, not from another one */
+                    auto xmp = image->xmpData();
+                    if (!xmp.empty())
+                    {
+                        if (!m_XmpData)
+                            MemCounterAdd(g_memLiveXmp, 1);
+                        m_XmpData = std::make_shared<const Exiv2::XmpData>(std::move(xmp));
+                    }
 
-					auto iptc = image->iptcData();
-					if (!iptc.empty())
-					{
-						if (!m_IptcData)
-							MemCounterAdd(g_memLiveIptc, 1);
-						m_IptcData = std::make_shared<const Exiv2::IptcData>(std::move(iptc));
-					}
-				}
+                    auto iptc = image->iptcData();
+                    if (!iptc.empty())
+                    {
+                        if (!m_IptcData)
+                            MemCounterAdd(g_memLiveIptc, 1);
+                        m_IptcData = std::make_shared<const Exiv2::IptcData>(std::move(iptc));
+                    }
+                }
+                catch (...)
+                {
+                    // unreadable metadata counts as no-exif
+                }
+            }
+            g_exiv2Semaphore.release();
+        }
 
-			}
-			catch (...)
-			{
-				// unreadable metadata counts as no-exif
-			}
-			g_exiv2Semaphore.release();
-		}
-
-		m_fDataLoaded = (QuiverDataFlags)(m_fDataLoaded | QUIVER_FILE_DATA_EXIF);
-	}
+        m_fDataLoaded = (QuiverDataFlags)(m_fDataLoaded | QUIVER_FILE_DATA_EXIF);
+    }
 }
 
 void QuiverFile::QuiverFileImpl::ReleaseMetadataIfNotModified()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	ReleaseMetadataIfNotModifiedInternal();
+}
+
+void QuiverFile::QuiverFileImpl::ReleaseMetadataIfNotModifiedInternal()
+{
 	if (!(m_fDataModified & QUIVER_FILE_DATA_EXIF))
 	{
 		if (m_ExifData)
@@ -1492,36 +1596,53 @@ void QuiverFile::QuiverFileImpl::ReleaseMetadataIfNotModified()
 std::shared_ptr<Exiv2::ExifData> QuiverFile::QuiverFileImpl::GetExifData(
 	bool keepOriginal)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetExifDataInternal(keepOriginal);
+}
 
+std::shared_ptr<Exiv2::ExifData> QuiverFile::QuiverFileImpl::GetExifDataInternal(
+	bool keepOriginal)
+{
 	/* WARNING: This holds m_MetadataMutex. Do NOT call ResolveGps() (which
 	 * takes m_GpsMutex) while this lock is held - that would violate the
 	 * lock order (m_MetadataMutex before m_GpsMutex is prohibited). */
-	LoadExifData(keepOriginal);
+	LoadExifDataInternal(keepOriginal);
 	return m_ExifData;
 }
 
 std::shared_ptr<const Exiv2::ExifData> QuiverFile::QuiverFileImpl::GetExifDataOriginal()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetExifDataOriginalInternal();
+}
 
-	LoadExifData(true);
+std::shared_ptr<const Exiv2::ExifData> QuiverFile::QuiverFileImpl::GetExifDataOriginalInternal()
+{
+	LoadExifDataInternal(true);
 	return m_ExifDataOriginal;
 }
 
 std::shared_ptr<const Exiv2::XmpData> QuiverFile::QuiverFileImpl::GetXmpData()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetXmpDataInternal();
+}
 
-	LoadExifData();
+std::shared_ptr<const Exiv2::XmpData> QuiverFile::QuiverFileImpl::GetXmpDataInternal()
+{
+	LoadExifDataInternal(false);
 	return m_XmpData;
 }
 
 std::shared_ptr<const Exiv2::IptcData> QuiverFile::QuiverFileImpl::GetIptcData()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetIptcDataInternal();
+}
 
-	LoadExifData();
+std::shared_ptr<const Exiv2::IptcData> QuiverFile::QuiverFileImpl::GetIptcDataInternal()
+{
+	LoadExifDataInternal(false);
 	return m_IptcData;
 }
 
@@ -1665,12 +1786,15 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataForIndex()
 	if (IsFolder())
 		return false;
 
-	/* Lock order: m_GpsMutex (in ResolveGps) then m_MetadataMutex (in ResolveMetadataTimeT).
+	/* Lock order: m_GpsMutex (in ResolveGps) then m_MetadataMutex (in ResolveMetadataTimeTInternal).
 	 * This matches the documented order: m_MetadataMutex before m_GpsMutex is prohibited.
 	 * Here we acquire m_GpsMutex first, release it, then acquire m_MetadataMutex. */
 	const bool hasGps = ResolveGps();
-	ResolveMetadataTimeT();
-	ReleaseMetadataIfNotModified();
+	{
+		std::lock_guard<std::mutex> lock(m_MetadataMutex);
+		ResolveMetadataTimeTInternal();
+		ReleaseMetadataIfNotModifiedInternal();
+	}
 
 	if (MemTraceEnabled())
 	{
@@ -1684,256 +1808,260 @@ bool QuiverFile::QuiverFileImpl::ResolveMetadataForIndex()
 
 bool QuiverFile::QuiverFileImpl::ResolveMetadataTimeT()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return ResolveMetadataTimeTInternal();
+}
 
-	if (m_bMetadataDateResolved.load())
-		return 0 != m_cachedMetadataTimeT;
+bool QuiverFile::QuiverFileImpl::ResolveMetadataTimeTInternal()
+{
+    if (m_bMetadataDateResolved.load())
+        return 0 != m_cachedMetadataTimeT;
 
-	if (0 != m_cachedMetadataTimeT)
-	{
-		m_bMetadataDateResolved.store(true);
-		return true;
-	}
+    if (0 != m_cachedMetadataTimeT)
+    {
+        m_bMetadataDateResolved.store(true);
+        return true;
+    }
 
-	bool bWasExifLoaded = (m_fDataLoaded & QUIVER_FILE_DATA_EXIF);
+    bool bWasExifLoaded = (m_fDataLoaded & QUIVER_FILE_DATA_EXIF);
 
-	if (!IsVideo())
-	{
-		std::shared_ptr<Exiv2::ExifData> pExifData = GetExifData();
-		if (NULL != pExifData.get())
-		{
-			// use date_time_original, or digitized, or date_time
-			auto it = pExifData->findKey(
-				Exiv2::ExifKey("Exif.Photo.DateTimeOriginal"));
-			if (pExifData->end() == it)
-			{
-				it = pExifData->findKey(
-					Exiv2::ExifKey("Exif.Photo.DateTimeDigitized"));
-			}
-			if (pExifData->end() == it)
-			{
-				it = pExifData->findKey(
-					Exiv2::ExifKey("Exif.Image.DateTime"));
-			}
-			if (pExifData->end() != it)
-			{
-				char szDate[20];
-				g_strlcpy(szDate, it->toString().c_str(), sizeof(szDate));
+    if (!IsVideoInternal())
+    {
+        std::shared_ptr<Exiv2::ExifData> pExifData = GetExifDataInternal(false);
+        if (NULL != pExifData.get())
+        {
+            // use date_time_original, or digitized, or date_time
+            auto it = pExifData->findKey(
+                Exiv2::ExifKey("Exif.Photo.DateTimeOriginal"));
+            if (pExifData->end() == it)
+            {
+                it = pExifData->findKey(
+                    Exiv2::ExifKey("Exif.Photo.DateTimeDigitized"));
+            }
+            if (pExifData->end() == it)
+            {
+                it = pExifData->findKey(
+                    Exiv2::ExifKey("Exif.Image.DateTime"));
+            }
+            if (pExifData->end() != it)
+            {
+                char szDate[20];
+                g_strlcpy(szDate, it->toString().c_str(), sizeof(szDate));
 
-				struct tm tm_exif_time = {};
-				int num_substs = sscanf(szDate,"%04d:%02d:%02d %02d:%02d:%02d",
-					&tm_exif_time.tm_year,
-					&tm_exif_time.tm_mon,
-					&tm_exif_time.tm_mday,
-					&tm_exif_time.tm_hour,
-					&tm_exif_time.tm_min,
-					&tm_exif_time.tm_sec);
+                struct tm tm_exif_time = {};
+                int num_substs = sscanf(szDate,"%04d:%02d:%02d %02d:%02d:%02d",
+                    &tm_exif_time.tm_year,
+                    &tm_exif_time.tm_mon,
+                    &tm_exif_time.tm_mday,
+                    &tm_exif_time.tm_hour,
+                    &tm_exif_time.tm_min,
+                    &tm_exif_time.tm_sec);
 
-				if (6 == num_substs && tm_exif_time.tm_year >= 1970 && tm_exif_time.tm_year < 2100)
-				{
-					tm_exif_time.tm_year -= 1900;
-					tm_exif_time.tm_mon -= 1;
-					tm_exif_time.tm_isdst = -1;
+                if (6 == num_substs && tm_exif_time.tm_year >= 1970 && tm_exif_time.tm_year < 2100)
+                {
+                    tm_exif_time.tm_year -= 1900;
+                    tm_exif_time.tm_mon -= 1;
+                    tm_exif_time.tm_isdst = -1;
 
-					// successfully parsed date
-					m_cachedMetadataTimeT = mktime(&tm_exif_time);
-				}
+                    // successfully parsed date
+                    m_cachedMetadataTimeT = mktime(&tm_exif_time);
+                }
 
-			}
-		}
+            }
+        }
 
-		if (0 == m_iOrientation && m_ExifData)
-		{
-			try
-			{
-				auto it = m_ExifData->findKey(
-					Exiv2::ExifKey("Exif.Image.Orientation"));
-				if (m_ExifData->end() != it)
-				{
+        if (0 == m_iOrientation && m_ExifData)
+        {
+            try
+            {
+                auto it = m_ExifData->findKey(
+                    Exiv2::ExifKey("Exif.Image.Orientation"));
+                if (m_ExifData->end() != it)
+                {
 #if EXIV2_TEST_VERSION(0,28,0)
-					m_iOrientation = it->toInt64();
+                    m_iOrientation = it->toInt64();
 #else
-					m_iOrientation = it->toLong();
+                    m_iOrientation = it->toLong();
 #endif
-				}
-				else
-				{
-					m_iOrientation = 1;
-				}
-			}
-			catch (...)
-			{
-				m_iOrientation = 1;
-			}
-		}
+                }
+                else
+                {
+                    m_iOrientation = 1;
+                }
+            }
+            catch (...)
+            {
+                m_iOrientation = 1;
+            }
+        }
 
-		if (!bWasExifLoaded)
-		{
-			ReleaseMetadataIfNotModified();
-		}
-	}
-	else
-	{
-		// read the container's creation date in-process via libavformat
-		// (header-only open, no stream probing); fall through to mtime
-		// when unavailable.  avformat is not documented thread-safe:
-		// GetTimeT runs on the GUI thread and on worker threads.
-		static std::mutex s_avformatMutex;
-		static std::once_flag s_avformatInitFlag;
-		std::lock_guard<std::mutex> lock(s_avformatMutex);
-		// keep ffmpeg's chatter off stderr; quiver keeps logs clean
-		std::call_once(s_avformatInitFlag,
-			[](){ av_log_set_level(AV_LOG_ERROR); });
+        if (!bWasExifLoaded)
+        {
+            ReleaseMetadataIfNotModifiedInternal();
+        }
+    }
+    else
+    {
+        // read the container's creation date in-process via libavformat
+        // (header-only open, no stream probing); fall through to mtime
+        // when unavailable.  avformat is not documented thread-safe:
+        // GetTimeT runs on the GUI thread and on worker threads.
+        static std::mutex s_avformatMutex;
+        static std::once_flag s_avformatInitFlag;
+        std::lock_guard<std::mutex> lock(s_avformatMutex);
+        // keep ffmpeg's chatter off stderr; quiver keeps logs clean
+        std::call_once(s_avformatInitFlag,
+            [](){ av_log_set_level(AV_LOG_ERROR); });
 
-		/* Header-only open, straight from the URI: the container has no local
-		 * path when it lives on trash:///, and QuiverAvio::Container reads it
-		 * through a GInputStream rather than copying it to a temp file first. */
-		QuiverAvio::Container container;
-		container.SetProbeStreams(false);
-		if (container.Open(m_szURI))
-		{
-			{
-				AVFormatContext* pFmt = container.fmt();
-				// Prefer tags that usually carry an explicit timezone
-				// (QuickTime/Android) before the unzoned container
-				// creation_time; first parseable value wins.
-				static const char* const kContainerDateTags[] = {
-					"com.apple.quicktime.creationdate",
-					"creation_date",
-					"date",
-					"creation_time",
-				};
+        /* Header-only open, straight from the URI: the container has no local
+         * path when it lives on trash:///, and QuiverAvio::Container reads it
+         * through a GInputStream rather than copying it to a temp file first. */
+        QuiverAvio::Container container;
+        container.SetProbeStreams(false);
+        if (container.Open(m_szURI))
+        {
+            {
+                AVFormatContext* pFmt = container.fmt();
+                // Prefer tags that usually carry an explicit timezone
+                // (QuickTime/Android) before the unzoned container
+                // creation_time; first parseable value wins.
+                static const char* const kContainerDateTags[] = {
+                    "com.apple.quicktime.creationdate",
+                    "creation_date",
+                    "date",
+                    "creation_time",
+                };
 
-				bool bHasOffset = false;
-				bool bIsUTC = false;
-				GDateTime* pGDate = NULL;
-				for (size_t i = 0; NULL == pGDate &&
-					i < G_N_ELEMENTS(kContainerDateTags); i++)
-				{
-					AVDictionaryEntry* pTag = av_dict_get(
-						pFmt->metadata, kContainerDateTags[i], NULL, 0);
-					if (NULL != pTag)
-					{
-						pGDate = ParseContainerDateString(
-							pTag->value, &bHasOffset, &bIsUTC);
-					}
-				}
-				for (unsigned i = 0; NULL == pGDate &&
-					i < pFmt->nb_streams; i++)
-				{
-					// some muxers only tag the streams
-					AVDictionaryEntry* pTag = av_dict_get(
-						pFmt->streams[i]->metadata,
-						"creation_time", NULL, 0);
-					if (NULL != pTag)
-					{
-						pGDate = ParseContainerDateString(
-							pTag->value, &bHasOffset, &bIsUTC);
-					}
-				}
+                bool bHasOffset = false;
+                bool bIsUTC = false;
+                GDateTime* pGDate = NULL;
+                for (size_t i = 0; NULL == pGDate &&
+                    i < G_N_ELEMENTS(kContainerDateTags); i++)
+                {
+                    AVDictionaryEntry* pTag = av_dict_get(
+                        pFmt->metadata, kContainerDateTags[i], NULL, 0);
+                    if (NULL != pTag)
+                    {
+                        pGDate = ParseContainerDateString(
+                            pTag->value, &bHasOffset, &bIsUTC);
+                    }
+                }
+                for (unsigned i = 0; NULL == pGDate &&
+                    i < pFmt->nb_streams; i++)
+                {
+                    // some muxers only tag the streams
+                    AVDictionaryEntry* pTag = av_dict_get(
+                        pFmt->streams[i]->metadata,
+                        "creation_time", NULL, 0);
+                    if (NULL != pTag)
+                    {
+                        pGDate = ParseContainerDateString(
+                            pTag->value, &bHasOffset, &bIsUTC);
+                    }
+                }
 
-				if (NULL != pGDate)
-				{
-					if (bHasOffset)
-					{
-						// Explicitly zoned tag with local offset (e.g. +07:00): the camera/device
-						// recorded the local wall-clock time plus offset. Preserve the recorded
-						// local wall-clock time so it displays the actual time of day the video
-						// was captured (matching photos).
-						m_cachedMetadataTimeT = g_date_time_to_unix(pGDate);
-					}
-					else if (bIsUTC || ContainerIsKnownUTCSource(pFmt) ||
-						FileNameHasCameraPrefix(m_szURI))
-					{
-						// Time is UTC (either explicitly 'Z' or ISO/QuickTime standard on Pixel/iPhone).
-						// Rebuild as UTC so we can query the recording location's timezone.
-						GDateTime* pUtc = bIsUTC ? g_date_time_ref(pGDate) : g_date_time_new_utc(
-							g_date_time_get_year(pGDate),
-							g_date_time_get_month(pGDate),
-							g_date_time_get_day_of_month(pGDate),
-							g_date_time_get_hour(pGDate),
-							g_date_time_get_minute(pGDate),
-							g_date_time_get_seconds(pGDate));
-						if (NULL != pUtc)
-						{
-							bool bConverted = false;
-							// Look for GPS location metadata in the container
-							static const char* const kGpsTags[] = {
-								"location",
-								"location-eng",
-								"com.apple.quicktime.location.ISO6709",
-								"com.apple.quicktime.location.iso6709",
-								"location.ISO6709",
-							};
-							const char* pLocStr = NULL;
-							for (size_t k = 0; NULL == pLocStr && k < G_N_ELEMENTS(kGpsTags); k++)
-							{
-								AVDictionaryEntry* e = av_dict_get(pFmt->metadata, kGpsTags[k], NULL, 0);
-								if (NULL != e && NULL != e->value && '\0' != e->value[0])
-									pLocStr = e->value;
-							}
-							for (unsigned k = 0; NULL == pLocStr && k < pFmt->nb_streams; k++)
-							{
-								for (size_t j = 0; NULL == pLocStr && j < G_N_ELEMENTS(kGpsTags); j++)
-								{
-									AVDictionaryEntry* e = av_dict_get(pFmt->streams[k]->metadata, kGpsTags[j], NULL, 0);
-									if (NULL != e && NULL != e->value && '\0' != e->value[0])
-										pLocStr = e->value;
-								}
-							}
+                if (NULL != pGDate)
+                {
+                    if (bHasOffset)
+                    {
+                        // Explicitly zoned tag with local offset (e.g. +07:00): the camera/device
+                        // recorded the local wall-clock time plus offset. Preserve the recorded
+                        // local wall-clock time so it displays the actual time of day the video
+                        // was captured (matching photos).
+                        m_cachedMetadataTimeT = g_date_time_to_unix(pGDate);
+                    }
+                    else if (bIsUTC || ContainerIsKnownUTCSource(pFmt) ||
+                        FileNameHasCameraPrefix(m_szURI))
+                    {
+                        // Time is UTC (either explicitly 'Z' or ISO/QuickTime standard on Pixel/iPhone).
+                        // Rebuild as UTC so we can query the recording location's timezone.
+                        GDateTime* pUtc = bIsUTC ? g_date_time_ref(pGDate) : g_date_time_new_utc(
+                            g_date_time_get_year(pGDate),
+                            g_date_time_get_month(pGDate),
+                            g_date_time_get_day_of_month(pGDate),
+                            g_date_time_get_hour(pGDate),
+                            g_date_time_get_minute(pGDate),
+                            g_date_time_get_seconds(pGDate));
+                        if (NULL != pUtc)
+                        {
+                            bool bConverted = false;
+                            // Look for GPS location metadata in the container
+                            static const char* const kGpsTags[] = {
+                                "location",
+                                "location-eng",
+                                "com.apple.quicktime.location.ISO6709",
+                                "com.apple.quicktime.location.iso6709",
+                                "location.ISO6709",
+                            };
+                            const char* pLocStr = NULL;
+                            for (size_t k = 0; NULL == pLocStr && k < G_N_ELEMENTS(kGpsTags); k++)
+                            {
+                                AVDictionaryEntry* e = av_dict_get(pFmt->metadata, kGpsTags[k], NULL, 0);
+                                if (NULL != e && NULL != e->value && '\0' != e->value[0])
+                                    pLocStr = e->value;
+                            }
+                            for (unsigned k = 0; NULL == pLocStr && k < pFmt->nb_streams; k++)
+                            {
+                                for (size_t j = 0; NULL == pLocStr && j < G_N_ELEMENTS(kGpsTags); j++)
+                                {
+                                    AVDictionaryEntry* e = av_dict_get(pFmt->streams[k]->metadata, kGpsTags[j], NULL, 0);
+                                    if (NULL != e && NULL != e->value && '\0' != e->value[0])
+                                        pLocStr = e->value;
+                                }
+                            }
 
-							double lat = 0.0, lon = 0.0, alt = 0.0;
-							bool hasAlt = false;
-							bool hasCoords = false;
-							if (NULL != pLocStr && QuiverGps::ParseIso6709(pLocStr, lat, lon, hasAlt, alt))
-							{
-								hasCoords = true;
-							}
-							else if (NULL != GetExifData().get() && QuiverGps::GetExifGps(*GetExifData(), lat, lon, hasAlt, alt))
-							{
-								hasCoords = true;
-							}
+                            double lat = 0.0, lon = 0.0, alt = 0.0;
+                            bool hasAlt = false;
+                            bool hasCoords = false;
+                            if (NULL != pLocStr && QuiverGps::ParseIso6709(pLocStr, lat, lon, hasAlt, alt))
+                            {
+                                hasCoords = true;
+                            }
+                            else if (NULL != GetExifDataInternal(false).get() && QuiverGps::GetExifGps(*GetExifDataInternal(false), lat, lon, hasAlt, alt))
+                            {
+                                hasCoords = true;
+                            }
 
-							if (hasCoords)
-							{
-								GTimeZone* pDestTz = QuiverGps::GetGTimeZone(lat, lon);
-								if (NULL != pDestTz)
-								{
-									GDateTime* pDest = g_date_time_to_timezone(pUtc, pDestTz);
-									if (NULL != pDest)
-									{
-										m_cachedMetadataTimeT = g_date_time_to_unix(pDest);
-										bConverted = true;
-										g_date_time_unref(pDest);
-									}
-									g_time_zone_unref(pDestTz);
-								}
-							}
+                            if (hasCoords)
+                            {
+                                GTimeZone* pDestTz = QuiverGps::GetGTimeZone(lat, lon);
+                                if (NULL != pDestTz)
+                                {
+                                    GDateTime* pDest = g_date_time_to_timezone(pUtc, pDestTz);
+                                    if (NULL != pDest)
+                                    {
+                                        m_cachedMetadataTimeT = g_date_time_to_unix(pDest);
+                                        bConverted = true;
+                                        g_date_time_unref(pDest);
+                                    }
+                                    g_time_zone_unref(pDestTz);
+                                }
+                            }
 
-							if (!bConverted)
-							{
-								m_cachedMetadataTimeT = g_date_time_to_unix(pUtc);
-							}
-							g_date_time_unref(pUtc);
-						}
-					}
-					else
-					{
-						// treat the fields as local wall clock
-						m_cachedMetadataTimeT = g_date_time_to_unix(pGDate);
-					}
-					g_date_time_unref(pGDate);
-				}
-			}
-		}
-		if (!bWasExifLoaded)
-		{
-			ReleaseMetadataIfNotModified();
-		}
-	}
+                            if (!bConverted)
+                            {
+                                m_cachedMetadataTimeT = g_date_time_to_unix(pUtc);
+                            }
+                            g_date_time_unref(pUtc);
+                        }
+                    }
+                    else
+                    {
+                        // treat the fields as local wall clock
+                        m_cachedMetadataTimeT = g_date_time_to_unix(pGDate);
+                    }
+                    g_date_time_unref(pGDate);
+                }
+            }
+        }
+        if (!bWasExifLoaded)
+        {
+            ReleaseMetadataIfNotModifiedInternal();
+        }
+    }
 
-	m_bMetadataDateResolved.store(true);
-	return 0 != m_cachedMetadataTimeT;
+    m_bMetadataDateResolved.store(true);
+    return 0 != m_cachedMetadataTimeT;
 }
 
 bool QuiverFile::QuiverFileImpl::ResolveGps()
@@ -2073,11 +2201,15 @@ bool QuiverFile::QuiverFileImpl::GetCachedGPSCoordinates(double& outLat,
 
 time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetTimeTInternal(fromExif);
+}
 
+time_t QuiverFile::QuiverFileImpl::GetTimeTInternal(bool fromExif /* = true */)
+{
 	if (fromExif)
 	{
-		if (ResolveMetadataTimeT())
+		if (ResolveMetadataTimeTInternal())
 		{
 			m_cachedTimeT = m_cachedMetadataTimeT;
 			return m_cachedTimeT;
@@ -2093,7 +2225,7 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 	if (fromExif && 0 == m_cachedTimeT) // unable to get exif date
 	{
 		// use ctime or mtime
-		GFileInfo *pInfo = GetFileInfo();
+		GFileInfo *pInfo = GetFileInfoInternal();
 
 		if (NULL != pInfo)
 		{
@@ -2107,7 +2239,7 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 	}
 	else if (!fromExif && 0 == m_cachedMtime)
 	{
-		GFileInfo *pInfo = GetFileInfo();
+		GFileInfo *pInfo = GetFileInfoInternal();
 
 		if (NULL != pInfo)
 		{
@@ -2125,34 +2257,39 @@ time_t QuiverFile::QuiverFileImpl::GetTimeT(bool fromExif /* = true */)
 
 bool QuiverFile::QuiverFileImpl::IsDateMetadataResolved() const
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
 	return m_bMetadataDateResolved.load();
 }
 
 bool QuiverFile::QuiverFileImpl::HasCachedTimeT() const
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
 	return m_cachedTimeT != 0;
 }
 
 bool QuiverFile::QuiverFileImpl::HasDateMetadata() const
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-	// const_cast is safe here: ResolveMetadataTimeT() only mutates cache state
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	// const_cast is safe here: ResolveMetadataTimeTInternal() only mutates cache state
 	// (m_bMetadataDateResolved, m_cachedMetadataTimeT) which is logically
 	// part of the object's observable const state (lazy initialization).
-	return const_cast<QuiverFileImpl*>(this)->ResolveMetadataTimeT();
+	return const_cast<QuiverFileImpl*>(this)->ResolveMetadataTimeTInternal();
 }
 
 bool QuiverFile::QuiverFileImpl::HasCachedDateTaken() const
 {
 	time_t value = 0;
-	return GetCachedDateTaken(value);
+	return GetCachedDateTakenInternal(value);
 }
 
 bool QuiverFile::QuiverFileImpl::GetCachedDateTaken(time_t& outTime) const
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetCachedDateTakenInternal(outTime);
+}
+
+bool QuiverFile::QuiverFileImpl::GetCachedDateTakenInternal(time_t& outTime) const
+{
 	if (!m_bMetadataDateResolved.load() || 0 == m_cachedMetadataTimeT)
 		return false;
 	outTime = m_cachedMetadataTimeT;
@@ -2184,13 +2321,17 @@ static bool ExifDataEqual(const Exiv2::ExifData& a, const Exiv2::ExifData& b)
 
 bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pExifData)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
+    return SetExifDataInternal(pExifData);
+}
 
-	bool bSet = false;
-	bool bModified = false;
+bool QuiverFile::QuiverFileImpl::SetExifDataInternal(std::shared_ptr<Exiv2::ExifData> pExifData)
+{
+    bool bSet = false;
+    bool bModified = false;
 
-	/* This is the edit/save path: it needs the on-disk snapshot to diff. */
-	LoadExifData(true);
+    /* This is the edit/save path: it needs the on-disk snapshot to diff. */
+    LoadExifDataInternal(true);
 
 	auto invalidate_orientation_thumbnails = [this]() {
 		// remove cached thumbnails because they are cached
@@ -2208,7 +2349,7 @@ bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pE
 		}
 	};
 
-	const int iOldOrientation = GetOrientation();
+	const int iOldOrientation = GetOrientationInternal();
 
 	if (NULL != pExifData.get() && NULL != m_ExifDataOriginal.get())
 	{
@@ -2237,7 +2378,7 @@ bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pE
 		
 		m_iOrientation = 0;
 
-		if (GetOrientation() != iOldOrientation)
+		if (GetOrientationInternal() != iOldOrientation)
 			invalidate_orientation_thumbnails();
 
 		bSet = true;
@@ -2251,7 +2392,7 @@ bool QuiverFile::QuiverFileImpl::SetExifData(std::shared_ptr<Exiv2::ExifData> pE
 		m_fDataModified = (QuiverDataFlags)(m_fDataModified|QUIVER_FILE_DATA_EXIF);
 
 		m_iOrientation = 0;
-		if (GetOrientation() != iOldOrientation)
+		if (GetOrientationInternal() != iOldOrientation)
 			invalidate_orientation_thumbnails();
 
 		bSet = true;
@@ -2299,44 +2440,6 @@ bool QuiverFile::QuiverFileImpl::IsFolder() const
 	return isDir;
 }
 
-bool QuiverFile::QuiverFileImpl::IsVideo()
-{
-	const char* mime = GetMimeType();
-	if (NULL != mime)
-	{
-		if (g_str_has_prefix(mime, "video/"))
-			return true;
-		if (0 == strcmp(mime, "application/x-matroska") ||
-		    0 == strcmp(mime, "application/ogg") ||
-		    0 == strcmp(mime, "application/vnd.rn-realmedia") ||
-		    0 == strcmp(mime, "application/vnd.ms-asf") ||
-		    0 == strcmp(mime, "application/x-ms-wmv"))
-		{
-			return true;
-		}
-	}
-
-	if (NULL != m_szURI)
-	{
-		const char* dot = strrchr(m_szURI, '.');
-		if (NULL != dot)
-		{
-			std::string ext = dot;
-			std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-			if (ext == ".mp4" || ext == ".mkv" || ext == ".avi" || ext == ".mov" ||
-			    ext == ".wmv" || ext == ".flv" || ext == ".webm" || ext == ".ts" ||
-			    ext == ".m2ts" || ext == ".mts" || ext == ".vob" || ext == ".ogv" ||
-			    ext == ".3gp" || ext == ".rm" || ext == ".rmvb" || ext == ".asf" ||
-			    ext == ".divx")
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
 std::string QuiverFile::QuiverFileImpl::GetFilePath() const
 {
 	std::string s;
@@ -2364,39 +2467,43 @@ std::string QuiverFile::QuiverFileImpl::GetFilePath() const
 
 int QuiverFile::QuiverFileImpl::GetWidth()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-	if (-1 == m_iWidth)
-	{
-		if (IsVideo())
-			GetVideoDimensions(&m_iWidth, &m_iHeight);
-		else
-			GetImageDimensions(m_szURI, GetMimeType(), &m_iWidth, &m_iHeight, KnownSize());
-	}
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
+    if (-1 == m_iWidth)
+    {
+        if (IsVideoInternal())
+            GetVideoDimensions(&m_iWidth, &m_iHeight);
+        else
+            GetImageDimensions(m_szURI, GetMimeTypeInternal(), &m_iWidth, &m_iHeight, KnownSize());
+    }
 	return m_iWidth;
 }
 
 int QuiverFile::QuiverFileImpl::GetHeight()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
-	if (-1 == m_iHeight)
-	{
-		if (IsVideo())
-			GetVideoDimensions(&m_iWidth, &m_iHeight);
-		else
-			GetImageDimensions(m_szURI, GetMimeType(), &m_iWidth, &m_iHeight, KnownSize());
-	}
-	return m_iHeight;
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
+    if (-1 == m_iHeight)
+    {
+        if (IsVideoInternal())
+            GetVideoDimensions(&m_iWidth, &m_iHeight);
+        else
+            GetImageDimensions(m_szURI, GetMimeTypeInternal(), &m_iWidth, &m_iHeight, KnownSize());
+    }
+    return m_iHeight;
 }
 
 
 int QuiverFile::QuiverFileImpl::GetOrientation()
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return GetOrientationInternal();
+}
 
-	if (IsVideo())
-	{
-		return 1;
-	}
+int QuiverFile::QuiverFileImpl::GetOrientationInternal()
+{
+    if (IsVideoInternal())
+    {
+        return 1;
+    }
 
 	if (0 != m_iOrientation && !(m_fDataModified & QUIVER_FILE_DATA_EXIF))
 	{
@@ -2407,7 +2514,7 @@ int QuiverFile::QuiverFileImpl::GetOrientation()
 
 	if (!(m_fDataLoaded & QUIVER_FILE_DATA_EXIF))
 	{
-		LoadExifData();
+		LoadExifDataInternal(false);
 	}
 
 	// if we have loaded the exif data or the orientation flag is set,
@@ -2417,7 +2524,7 @@ int QuiverFile::QuiverFileImpl::GetOrientation()
 	{
 		if (m_fDataExists & QUIVER_FILE_DATA_EXIF)
 		{
-			std::shared_ptr<Exiv2::ExifData> pExifData = GetExifData();
+			std::shared_ptr<Exiv2::ExifData> pExifData = GetExifDataInternal(false);
 			int orientation = 1;
 
 			if (NULL != pExifData.get())
@@ -2452,7 +2559,7 @@ int QuiverFile::QuiverFileImpl::GetOrientation()
 
 	if (!bWasExifLoaded)
 	{
-		ReleaseMetadataIfNotModified();
+		ReleaseMetadataIfNotModifiedInternal();
 	}
 	
 	return m_iOrientation;
@@ -2460,16 +2567,16 @@ int QuiverFile::QuiverFileImpl::GetOrientation()
 
 bool QuiverFile::QuiverFileImpl::SetOrientation(int iOrientation)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+    std::lock_guard<std::mutex> lock(m_MetadataMutex);
 
-	/* the tag only has these eight values, and a 0 or a 9 would be as wrong as
-	 * the wrong datatype was */
-	if (iOrientation < 1 || iOrientation > 8)
-	{
-		return false;
-	}
+    /* the tag only has these eight values, and a 0 or a 9 would be as wrong as
+     * the wrong datatype was */
+    if (iOrientation < 1 || iOrientation > 8)
+    {
+        return false;
+    }
 
-	LoadExifData(true);
+    LoadExifDataInternal(true);
 	if (NULL == m_ExifData.get())
 	{
 		m_ExifData = std::make_shared<Exiv2::ExifData>();
@@ -2491,7 +2598,7 @@ bool QuiverFile::QuiverFileImpl::SetOrientation(int iOrientation)
 	// operator[] creates the entry if it doesn't exist
 	(*pExifData)["Exif.Image.Orientation"].setValue(value.get());
 
-	bool res = SetExifData(pExifData);
+	bool res = SetExifDataInternal(pExifData);
 	if (res)
 	{
 		m_iOrientation = iOrientation;
@@ -2624,7 +2731,7 @@ const gchar* QuiverFile::GetURI() const
 
 void QuiverFile::QuiverFileImpl::SetURI(const gchar* new_uri)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
 	if (NULL == new_uri)
 		return;
 
@@ -2674,7 +2781,7 @@ QuiverFile QuiverFile::QuiverFileImpl::CreateCopy(const QuiverFile& src, const g
 	if (!src.m_QuiverFilePtr || !dst_uri)
 		return QuiverFile(dst_uri);
 
-	std::lock_guard<std::recursive_mutex> lockSrc(src.m_QuiverFilePtr->m_MetadataMutex);
+	std::lock_guard<std::mutex> lockSrc(src.m_QuiverFilePtr->m_MetadataMutex);
 
 	GFileInfo* dup_info = NULL;
 	if (src.m_QuiverFilePtr->m_pGFileInfo)
@@ -2699,7 +2806,7 @@ QuiverFile QuiverFile::QuiverFileImpl::CreateCopy(const QuiverFile& src, const g
 
 	if (dst.m_QuiverFilePtr)
 	{
-		std::lock_guard<std::recursive_mutex> lockDst(dst.m_QuiverFilePtr->m_MetadataMutex);
+		std::lock_guard<std::mutex> lockDst(dst.m_QuiverFilePtr->m_MetadataMutex);
 		dst.m_QuiverFilePtr->m_iWidth = src.m_QuiverFilePtr->m_iWidth;
 		dst.m_QuiverFilePtr->m_iHeight = src.m_QuiverFilePtr->m_iHeight;
 		dst.m_QuiverFilePtr->m_iOrientation = src.m_QuiverFilePtr->m_iOrientation;
@@ -2751,12 +2858,12 @@ double QuiverFile::GetLoadTimeInSeconds() const
 
 void QuiverFile::SetWidth(int w)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
 	m_QuiverFilePtr->m_iWidth = w;
 }
 void QuiverFile::SetHeight(int h)
 {
-	std::lock_guard<std::recursive_mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
 	m_QuiverFilePtr->m_iHeight = h;
 }
 
@@ -2767,7 +2874,7 @@ void QuiverFile::Reload()
 
 guint64 QuiverFile::GetReloadGeneration() const
 {
-	std::lock_guard<std::recursive_mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
 	return m_QuiverFilePtr->m_nReloadGeneration;
 }
 
@@ -2816,7 +2923,7 @@ static void GetImageDimensions(const gchar *uri, const gchar* mimetype, gint *wi
 
 bool QuiverFile::IsWidthHeightSet() const
 {
-	std::lock_guard<std::recursive_mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
+	std::lock_guard<std::mutex> lock(m_QuiverFilePtr->m_MetadataMutex);
 	return (-1 != m_QuiverFilePtr->m_iWidth && -1 != m_QuiverFilePtr->m_iHeight);
 }
 
