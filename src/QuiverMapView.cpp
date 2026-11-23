@@ -138,7 +138,21 @@ std::string ResolveOpenFreeMapTileUrl()
 	return result;
 }
 
-ShumateMapSource* CreateOsmDarkSource()
+void InvokeOnMainThread(std::function<void()> fn)
+{
+	auto* heapFn = new std::function<void()>(std::move(fn));
+	g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,
+		[](gpointer data) -> gboolean {
+			(*static_cast<std::function<void()>*>(data))();
+			return G_SOURCE_REMOVE;
+		},
+		heapFn,
+		[](gpointer data) {
+			delete static_cast<std::function<void()>*>(data);
+		});
+}
+
+ShumateMapSource* CreateOsmDarkSource(const std::string& tileUrl)
 {
 	if (!shumate_vector_renderer_is_supported())
 		return nullptr;
@@ -155,7 +169,6 @@ ShumateMapSource* CreateOsmDarkSource()
 	const std::string fallback = kOpenFreeMapFallbackTileUrl;
 	std::string styleText(style);
 	g_free(style);
-	const std::string tileUrl = ResolveOpenFreeMapTileUrl();
 	if (tileUrl != fallback)
 	{
 		const std::string::size_type offset = styleText.find(fallback);
@@ -351,6 +364,8 @@ public:
 
 	void UpdateMapSource();
 	void ApplySelectedSource();
+	void StartTileJsonFetch();
+	void ApplyOpenFreeMapTileUrl(const std::string& url);
 	ShumateMapSource* GetSelectedSource() const;
 	void ScheduleClusterRebuild(bool recompute, guint delayMs);
 	void RebuildClusterMarkers(bool recompute);
@@ -458,6 +473,7 @@ private:
 	std::vector<std::string> m_SourceLabels;
 	GtkWidget* m_SourceDropdown = nullptr;
 	int m_iSelectedSource = 0;
+	int m_iOsmDarkSourceIndex = -1;
 	bool m_bApplyingSource = false;
 	GNetworkMonitor* m_NetworkMonitor = nullptr;
 
@@ -590,13 +606,14 @@ QuiverMapView::Impl::Impl()
 	// is never blank just because the network is unavailable or a tile server
 	// is unreachable.
 	auto addSource = [this](const char* label, ShumateMapSource* source,
-		bool takeOwnership) {
+		bool takeOwnership) -> int {
 		if (!source)
-			return;
+			return -1;
 		if (!takeOwnership)
 			g_object_ref(source);
 		m_SourceOptions.push_back(source);
 		m_SourceLabels.push_back(label);
+		return (int)m_SourceOptions.size() - 1;
 	};
 	addSource("Offline (bundled)", quiver_offline_tile_source_new(), true);
 	if (m_Registry)
@@ -608,7 +625,8 @@ QuiverMapView::Impl::Impl()
 		addSource("OSM Transport Map", shumate_map_source_registry_get_by_id(m_Registry,
 			SHUMATE_MAP_SOURCE_OSM_TRANSPORT_MAP), false);
 	}
-	addSource("OSM Dark (OpenFreeMap)", CreateOsmDarkSource(), true);
+	m_iOsmDarkSourceIndex = addSource("OSM Dark (OpenFreeMap)",
+		CreateOsmDarkSource(kOpenFreeMapFallbackTileUrl), true);
 	addSource("Google Maps (unofficial)", quiver_raster_tile_source_new(
 		"quiver-google", "Google Maps (unofficial)", "Google",
 		"https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", 0, 20), true);
@@ -1096,6 +1114,41 @@ void QuiverMapView::Impl::ApplySelectedSource()
 	{
 		shumate_map_add_layer(SHUMATE_MAP(m_Map), SHUMATE_LAYER(m_TileLayer));
 	}
+}
+
+void QuiverMapView::Impl::StartTileJsonFetch()
+{
+	if (m_iOsmDarkSourceIndex < 0)
+		return;
+
+	std::weak_ptr<Impl> weak = weak_from_this();
+	std::thread([weak]() {
+		const std::string url = ResolveOpenFreeMapTileUrl();
+		if (url == kOpenFreeMapFallbackTileUrl)
+			return;
+		InvokeOnMainThread([weak, url]() {
+			if (std::shared_ptr<Impl> self = weak.lock())
+				self->ApplyOpenFreeMapTileUrl(url);
+		});
+	}).detach();
+}
+
+void QuiverMapView::Impl::ApplyOpenFreeMapTileUrl(const std::string& url)
+{
+	if (m_iOsmDarkSourceIndex < 0 ||
+		(std::size_t)m_iOsmDarkSourceIndex >= m_SourceOptions.size())
+		return;
+
+	ShumateMapSource* replacement = CreateOsmDarkSource(url);
+	if (!replacement)
+		return;
+
+	ShumateMapSource* old = m_SourceOptions[(std::size_t)m_iOsmDarkSourceIndex];
+	m_SourceOptions[(std::size_t)m_iOsmDarkSourceIndex] = replacement;
+	if (m_iSelectedSource == m_iOsmDarkSourceIndex)
+		ApplySelectedSource();
+	if (old)
+		g_object_unref(old);
 }
 
 void QuiverMapView::Impl::UpdateMapSource()
@@ -2328,6 +2381,7 @@ void QuiverMapView::Impl::FilterRectangle(double lat1, double lon1,
 QuiverMapView::QuiverMapView()
 	: m_Impl(std::make_shared<Impl>())
 {
+	m_Impl->StartTileJsonFetch();
 }
 
 QuiverMapView::~QuiverMapView() = default;
