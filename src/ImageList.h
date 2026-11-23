@@ -82,8 +82,8 @@ public:
 		~ActiveRenameGuard() { UnregisterActiveRenames(m_renames); }
 		ActiveRenameGuard(const ActiveRenameGuard&) = delete;
 		ActiveRenameGuard& operator=(const ActiveRenameGuard&) = delete;
-		ActiveRenameGuard(ActiveRenameGuard&&) = default;
-		ActiveRenameGuard& operator=(ActiveRenameGuard&&) = default;
+		ActiveRenameGuard(ActiveRenameGuard&&) = delete;
+		ActiveRenameGuard& operator=(ActiveRenameGuard&&) = delete;
 
 	private:
 		std::vector<std::pair<std::string, std::string>> m_renames;
@@ -98,8 +98,8 @@ public:
 		~ActiveCopyGuard() { UnregisterActiveCopy(m_dst_uri); }
 		ActiveCopyGuard(const ActiveCopyGuard&) = delete;
 		ActiveCopyGuard& operator=(const ActiveCopyGuard&) = delete;
-		ActiveCopyGuard(ActiveCopyGuard&&) = default;
-		ActiveCopyGuard& operator=(ActiveCopyGuard&&) = default;
+		ActiveCopyGuard(ActiveCopyGuard&&) = delete;
+		ActiveCopyGuard& operator=(ActiveCopyGuard&&) = delete;
 
 	private:
 		std::string m_src_uri;
