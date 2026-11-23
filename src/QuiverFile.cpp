@@ -262,6 +262,22 @@ public:
 	std::map<int,ImageCache*> m_mapThumbnailCache;
 };
 
+static std::string ThumbnailCacheKey(const char* uri, int orientation)
+{
+	std::string key = (NULL != uri) ? uri : "";
+	key += '\x1f';
+	key += std::to_string(orientation);
+	return key;
+}
+
+static void RemoveThumbnailCacheTextures(ImageCache* cache, const char* uri)
+{
+	if (NULL == cache || NULL == uri)
+		return;
+	for (int orientation = 0; orientation <= 8; ++orientation)
+		cache->RemoveTexture(ThumbnailCacheKey(uri, orientation));
+}
+
 struct IptcData;
 struct DBData;
 
@@ -414,6 +430,7 @@ public:
 
 	double m_dLoadTimeSeconds;
 	guint64 m_nReloadGeneration = 0;
+	guint64 m_nThumbnailOrientationGeneration = 0;
 	
 	static ThumbnailCache c_ThumbnailCache;
 	std::map<int,bool> m_mapThumbnailExists;
@@ -898,20 +915,23 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetCachedThumbnailAtMost(int iSize)
 		}
 	}
 
+	const std::string uri = GetURIString();
+	const int orientation = GetOrientation();
 	GdkTexture *best = NULL;
 	for (unsigned int i = 0; i < n_elements; i++)
 	{
 		if (ThumbnailSizes[i].size > target->size)
 			break;
 
-		GdkTexture *tex = c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->GetTexture(m_szURI);
+		GdkTexture *tex = c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->GetTexture(
+			ThumbnailCacheKey(uri.c_str(), orientation));
 		if (NULL == tex)
 		{
 			/* Trust the disk only when the file is actually there.  HasThumbnail()
 			 * also answers true from m_mapThumbnailExists, which outlives an
 			 * evicted cache entry, and asking GetThumbnailTexture() in that state
 			 * finds nothing and decodes - the one thing this must not do. */
-			gchar *path = quiver_thumbnail_path_for_uri(m_szURI, ThumbnailSizes[i].name);
+			gchar *path = quiver_thumbnail_path_for_uri(uri.c_str(), ThumbnailSizes[i].name);
 			struct stat s = {};
 			gboolean exists = (0 == g_stat(path, &s));
 			g_free(path);
@@ -955,6 +975,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 	bool bExifLoaded = false;
 	bool bThumbloadFail = false;
 	guint64 generation = 0;
+	guint64 orientationGeneration = 0;
 	int width = -1;
 	int height = -1;
 	int orientation = 1;
@@ -990,6 +1011,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
         bExifLoaded = (0 != (m_fDataLoaded & QUIVER_FILE_DATA_EXIF));
         bThumbloadFail = m_bThumbloadFail;
         generation = m_nReloadGeneration;
+        orientationGeneration = m_nThumbnailOrientationGeneration;
         width = m_iWidth;
         height = m_iHeight;
         orientation = m_iOrientation;
@@ -997,10 +1019,11 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 	const char* uriPtr = uri.c_str();
 	const char* mimePtr = mimeType.empty() ? NULL : mimeType.c_str();
-	auto is_current = [this, &uri, generation]() {
+	auto is_current = [this, &uri, generation, orientationGeneration]() {
 		std::lock_guard<std::mutex> lock(m_MetadataMutex);
-		return m_nReloadGeneration == generation && NULL != m_szURI &&
-			0 == g_strcmp0(m_szURI, uri.c_str());
+		return m_nReloadGeneration == generation &&
+			m_nThumbnailOrientationGeneration == orientationGeneration &&
+			NULL != m_szURI && 0 == g_strcmp0(m_szURI, uri.c_str());
 	};
 	auto set_dimensions = [this, &uri, generation](int w, int h) {
 		if (w <= 0 || h <= 0)
@@ -1047,7 +1070,8 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 			break;
 		}
 	}
-	thumb_texture = c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->GetTexture(uriPtr);
+	thumb_texture = c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->GetTexture(
+		ThumbnailCacheKey(uriPtr, orientation));
 	if (NULL != thumb_texture)
 	{
 		if (is_current())
@@ -1322,7 +1346,8 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 	if (NULL != thumb_texture)
 	{
-		c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(uriPtr, thumb_texture);
+		c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->AddTexture(
+			ThumbnailCacheKey(uriPtr, orientation), thumb_texture);
 		m_mapThumbnailExists[thumbSize->size] = true;
 	}
 	else if (is_current())
@@ -1448,7 +1473,8 @@ void QuiverFile::QuiverFileImpl::Reload()
     unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
     for (unsigned int i = 0 ; i < n_elements; i++)
     {
-        c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(strURI);
+        RemoveThumbnailCacheTextures(c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size],
+            strURI.c_str());
         gchar *thumb_path = quiver_thumbnail_path_for_uri(strURI.c_str(), ThumbnailSizes[i].name);
         g_remove(thumb_path);
         g_free(thumb_path);
@@ -1456,6 +1482,7 @@ void QuiverFile::QuiverFileImpl::Reload()
         g_remove(legacy_thumb_path);
         g_free(legacy_thumb_path);
     }
+    m_mapThumbnailExists.clear();
 
     /* Re-initialize with the fresh file info.  Init() will adopt the
      * reference we took above. */
@@ -2339,9 +2366,11 @@ bool QuiverFile::QuiverFileImpl::SetExifDataInternal(std::shared_ptr<Exiv2::Exif
 		// remove cached thumbnails because they are cached
 		// at a certain orientation and that has now changed
 		unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
+		++m_nThumbnailOrientationGeneration;
 		for (unsigned int i = 0 ; i < n_elements; i++)
 		{
-			c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(m_szURI);
+			RemoveThumbnailCacheTextures(c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size],
+				m_szURI);
 			gchar *thumb_path = quiver_thumbnail_path_for_uri(m_szURI, ThumbnailSizes[i].name);
 			g_remove(thumb_path);
 			g_free(thumb_path);
@@ -2349,6 +2378,7 @@ bool QuiverFile::QuiverFileImpl::SetExifDataInternal(std::shared_ptr<Exiv2::Exif
 			g_remove(legacy_thumb_path);
 			g_free(legacy_thumb_path);
 		}
+		m_mapThumbnailExists.clear();
 	};
 
 	const int iOldOrientation = GetOrientationInternal();
@@ -2753,8 +2783,10 @@ void QuiverFile::QuiverFileImpl::SetURI(const gchar* new_uri)
 		unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
 		for (unsigned int i = 0; i < n_elements; i++)
 		{
-			c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(m_szURI);
+			RemoveThumbnailCacheTextures(c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size],
+				m_szURI);
 		}
+		m_mapThumbnailExists.clear();
 		delete [] m_szURI;
 	}
 
@@ -3212,6 +3244,7 @@ bool QuiverFile::SetOrientation(int iOrientation)
 void QuiverFile::RemoveCachedThumbnail(int iSize /* = 0*/)
 {
 	ThumbnailSize* thumbSize = NULL;
+	const std::string uri = m_QuiverFilePtr->GetURIString();
 	
 	unsigned int n_elements = G_N_ELEMENTS(ThumbnailSizes);
 	for (unsigned int i = 0 ; i < n_elements; i++)
@@ -3219,12 +3252,13 @@ void QuiverFile::RemoveCachedThumbnail(int iSize /* = 0*/)
 		if (-1 == iSize)
 		{
 			// remove all
-			m_QuiverFilePtr->c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size]->RemoveTexture(m_QuiverFilePtr->m_szURI);
+			RemoveThumbnailCacheTextures(m_QuiverFilePtr->c_ThumbnailCache.m_mapThumbnailCache[ThumbnailSizes[i].size],
+				uri.c_str());
 			gchar * thumb_path ;
-			thumb_path = quiver_thumbnail_path_for_uri(m_QuiverFilePtr->m_szURI,ThumbnailSizes[i].name);
+			thumb_path = quiver_thumbnail_path_for_uri(uri.c_str(),ThumbnailSizes[i].name);
 			g_remove(thumb_path);
 			g_free (thumb_path);
-			gchar * legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(m_QuiverFilePtr->m_szURI,ThumbnailSizes[i].name);
+			gchar * legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(uri.c_str(),ThumbnailSizes[i].name);
 			g_remove(legacy_thumb_path);
 			g_free (legacy_thumb_path);
 			
@@ -3238,20 +3272,23 @@ void QuiverFile::RemoveCachedThumbnail(int iSize /* = 0*/)
 	
 	if (-1 != iSize && thumbSize)
 	{
-		m_QuiverFilePtr->c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size]->RemoveTexture(m_QuiverFilePtr->m_szURI);
+		RemoveThumbnailCacheTextures(m_QuiverFilePtr->c_ThumbnailCache.m_mapThumbnailCache[thumbSize->size],
+			uri.c_str());
 	
 		gchar * thumb_path ;
-		thumb_path = quiver_thumbnail_path_for_uri(m_QuiverFilePtr->m_szURI,thumbSize->name);
+		thumb_path = quiver_thumbnail_path_for_uri(uri.c_str(),thumbSize->name);
 		g_remove(thumb_path);
 		g_free (thumb_path);
-		gchar * legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(m_QuiverFilePtr->m_szURI,thumbSize->name);
+		gchar * legacy_thumb_path = quiver_thumbnail_path_for_uri_legacy(uri.c_str(),thumbSize->name);
 		g_remove(legacy_thumb_path);
 		g_free (legacy_thumb_path);
 	}
 
+	m_QuiverFilePtr->m_mapThumbnailExists.clear();
+
 	for (unsigned int i = 0; i < G_N_ELEMENTS(ThumbnailSizes); i++)
 	{
-		gchar* fail_path = quiver_thumbnail_fail_path_for_uri(m_QuiverFilePtr->m_szURI,
+		gchar* fail_path = quiver_thumbnail_fail_path_for_uri(uri.c_str(),
 			ThumbnailSizes[i].name);
 		g_remove(fail_path);
 		g_free(fail_path);
@@ -3259,7 +3296,7 @@ void QuiverFile::RemoveCachedThumbnail(int iSize /* = 0*/)
 
 	/* Markers written before the size became part of the key are no longer read,
 	 * but drop them here so they do not linger in the cache forever. */
-	gchar* legacy_hash = quiver_thumbnail_hash_filename(m_QuiverFilePtr->m_szURI);
+	gchar* legacy_hash = quiver_thumbnail_hash_filename(uri.c_str());
 	gchar* legacy_fail_path = g_build_filename(g_get_user_cache_dir(), "thumbnails",
 		"fail", "quiver-" PACKAGE_VERSION, legacy_hash, NULL);
 	g_remove(legacy_fail_path);
