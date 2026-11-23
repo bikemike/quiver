@@ -6350,7 +6350,7 @@ static gpointer video_snapshot_export_thread(gpointer user_data)
 		saved = (TRUE == gdk_texture_save_to_png(texture, data->path.c_str()));
 		if (saved)
 		{
-			QuiverVideoOps::WriteSnapshotExif(data->path.c_str(), data->uri.c_str(),
+			saved = QuiverVideoOps::WriteSnapshotExif(data->path.c_str(), data->uri.c_str(),
 				data->videoFilename.c_str(), data->position_ns, data->duration_ns);
 		}
 		g_object_unref(texture);

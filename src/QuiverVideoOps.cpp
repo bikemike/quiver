@@ -883,8 +883,10 @@ std::string SnapshotPathForOffset(const std::string& video_path, gint64 position
 	const std::string prefix = dir + G_DIR_SEPARATOR_S + stem + "_snapshot_" + stamp +
 		(unique_suffix.empty() ? std::string() : "_" + unique_suffix);
 	std::string candidate = prefix + ".png";
-	for (int i = 1; g_file_test(candidate.c_str(), G_FILE_TEST_EXISTS); ++i)
+	for (int i = 1; i < 10000 && g_file_test(candidate.c_str(), G_FILE_TEST_EXISTS); ++i)
 		candidate = prefix + "-" + std::to_string(i) + ".png";
+	if (g_file_test(candidate.c_str(), G_FILE_TEST_EXISTS))
+		candidate = prefix + "-" + std::to_string(g_get_monotonic_time()) + ".png";
 
 	if (NULL != dir_raw)
 		g_free(dir_raw);
