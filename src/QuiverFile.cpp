@@ -1014,7 +1014,15 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
         orientationGeneration = m_nThumbnailOrientationGeneration;
         width = m_iWidth;
         height = m_iHeight;
-        orientation = m_iOrientation;
+        const bool orientationWasUnknown = (0 == m_iOrientation);
+        orientation = GetOrientationInternal();
+        if (orientationWasUnknown && 0 != orientation && !bExifLoaded)
+        {
+            /* GetOrientationInternal() may release the EXIF snapshot after
+             * reading it; the resolved value is still authoritative for
+             * deciding whether a cached PNG was written for this orientation. */
+            bExifLoaded = true;
+        }
     }
 
 	const char* uriPtr = uri.c_str();
