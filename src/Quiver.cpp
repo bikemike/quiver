@@ -1418,10 +1418,6 @@ bool QuiverImpl::MaybeSaveModified(bool bAllowCancel)
 		Save();
 		return true;
 	}
-	if (mode == "always")
-	{
-		return true;
-	}
 
 	/* Build a custom prompt window with a "don't ask again" check box,
 	 * because GtkAlertDialog in this GTK version lacks extra_child. */
