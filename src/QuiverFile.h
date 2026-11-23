@@ -49,6 +49,9 @@ public:
 	static void FlushThumbnailThreadPool();
 
 	const gchar* GetURI() const;
+	/* Copy the URI while holding the metadata lock.  GetURI() returns a raw
+	 * pointer that can be freed by a concurrent SetURI(). */
+	std::string GetURIString() const;
 	void SetURI(const gchar* newURI);
 	static QuiverFile CreateCopy(const QuiverFile& src, const gchar* dstURI);
 

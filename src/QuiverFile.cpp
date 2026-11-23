@@ -282,6 +282,7 @@ public:
 	const char* GetMimeType();
 	GFileInfo* GetFileInfo();
 	std::string GetFileName() const;
+	std::string GetURIString() const;
 	
 	int GetWidth();
 	int GetHeight();
@@ -2727,6 +2728,17 @@ std::string QuiverFile::GetFilePath() const
 const gchar* QuiverFile::GetURI() const
 {
 	return m_QuiverFilePtr->m_szURI;
+}
+
+std::string QuiverFile::GetURIString() const
+{
+	return m_QuiverFilePtr ? m_QuiverFilePtr->GetURIString() : std::string();
+}
+
+std::string QuiverFile::QuiverFileImpl::GetURIString() const
+{
+	std::lock_guard<std::mutex> lock(m_MetadataMutex);
+	return m_szURI ? std::string(m_szURI) : std::string();
 }
 
 void QuiverFile::QuiverFileImpl::SetURI(const gchar* new_uri)

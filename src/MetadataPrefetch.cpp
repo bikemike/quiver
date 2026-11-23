@@ -27,8 +27,8 @@ void resolve_thread(GTask* task, gpointer, gpointer taskData, GCancellable*)
 	auto* holder = static_cast<std::shared_ptr<MetadataPrefetch::TaskState>*>(taskData);
 	const std::shared_ptr<MetadataPrefetch::TaskState> state = *holder;
 
-	const gchar* currentUri = state->file.GetURI();
-	if (NULL == currentUri || '\0' == currentUri[0] || 0 != g_strcmp0(currentUri, state->uri.c_str()))
+	const std::string currentUri = state->file.GetURIString();
+	if (currentUri.empty() || currentUri != state->uri)
 	{
 		g_task_return_boolean(task, TRUE);
 		return;
@@ -70,14 +70,13 @@ void resolve_done(GObject*, GAsyncResult* result, gpointer)
 
 void MetadataPrefetch::Request(const QuiverFile& file, DoneCallback onDone)
 {
-	const gchar* uri = file.GetURI();
-	if (NULL == uri || '\0' == uri[0] || file.IsFolder())
+	const std::string key = file.GetURIString();
+	if (key.empty() || file.IsFolder())
 		return;
 
 	if (file.IsDateMetadataResolved())
 		return;
 
-	const std::string key(uri);
 	std::shared_ptr<TaskState> state;
 	{
 		std::lock_guard<std::mutex> lock(g_inflightMutex);
