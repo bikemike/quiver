@@ -5700,7 +5700,9 @@ static bool GetSiblingDirectoryURI(ImageListPtr imgList, bool bNext, std::string
 		while ((info = g_file_enumerator_next_file(enumerator, NULL, NULL)) != NULL)
 		{
 			const char* name = g_file_info_get_name(info);
-			if (name && name[0] != '.' && !g_file_info_get_is_hidden(info))
+			const bool hidden = g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_STANDARD_IS_HIDDEN)
+				&& g_file_info_get_is_hidden(info);
+			if (name && name[0] != '.' && !hidden)
 			{
 				if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY)
 				{

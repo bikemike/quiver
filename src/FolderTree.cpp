@@ -1599,7 +1599,8 @@ static GListModel* create_subdirs (gpointer item_data, gpointer user_data)
 					g_object_unref(info);
 					continue;
 				}
-				if (g_file_info_get_is_hidden(info))
+				if (g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_STANDARD_IS_HIDDEN) &&
+					g_file_info_get_is_hidden(info))
 				{
 					g_object_unref(info);
 					continue;
