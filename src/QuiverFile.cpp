@@ -451,13 +451,19 @@ public:
 	mutable double m_dGpsAlt = 0.0;
 };
 
+/* Serialises access to c_ThreadPoolPtr.  SaveThumbnail() and
+ * FlushThumbnailThreadPool() must use the same lock; otherwise a save can
+ * race the reset and push into a pool that is already being freed. */
+static GMutex g_thumbnailPoolMutex = { 0 };
+
 class ThreadPoolDestructor
 {
 public:
 	void operator()(GThreadPool *thread_pool)
 	{
-		// Wait for pending thumbnail saves to complete before shutting down
-		g_thread_pool_free(thread_pool, TRUE, TRUE);
+		/* immediate=FALSE drains queued saves; wait=TRUE waits for the
+		 * worker that is currently running. */
+		g_thread_pool_free(thread_pool, FALSE, TRUE);
 	}
 };
 
@@ -465,14 +471,11 @@ public:
 // Call this on application shutdown to ensure no thumbnails are lost.
 void QuiverFile::FlushThumbnailThreadPool()
 {
-	static GMutex mutex = { 0 };
-	g_mutex_lock(&mutex);
-	if (QuiverFileImpl::c_ThreadPoolPtr.get())
-	{
-		g_thread_pool_free(QuiverFileImpl::c_ThreadPoolPtr.get(), TRUE, TRUE);
-		QuiverFileImpl::c_ThreadPoolPtr.reset();
-	}
-	g_mutex_unlock(&mutex);
+	g_mutex_lock(&g_thumbnailPoolMutex);
+	/* The deleter drains the pool.  Do not call g_thread_pool_free() here as
+	 * well: resetting the shared_ptr would then free the same pool twice. */
+	QuiverFileImpl::c_ThreadPoolPtr.reset();
+	g_mutex_unlock(&g_thumbnailPoolMutex);
 }
 
 class ThumbnailSaveThreadData
@@ -1346,8 +1349,7 @@ GdkTexture * QuiverFile::QuiverFileImpl::GetThumbnailTexture(int iSize /* = 0 */
 
 void QuiverFile::QuiverFileImpl::SaveThumbnail(GdkTexture* texture, const char* uri, const char* path, time_t mtime, gint64 size, int width, int height, int orientation)
 {
-	static GMutex mutex = { 0 };
-	g_mutex_lock (&mutex);
+	g_mutex_lock (&g_thumbnailPoolMutex);
 	if (NULL == c_ThreadPoolPtr.get())
 	{
 		c_ThreadPoolPtr = boost::shared_ptr<GThreadPool> (
@@ -1359,7 +1361,7 @@ void QuiverFile::QuiverFileImpl::SaveThumbnail(GdkTexture* texture, const char* 
 	ThumbnailSaveThreadData *thread_data = new ThumbnailSaveThreadData(texture, uri, path, mtime, size, width, height, orientation);
 
 	g_thread_pool_push(c_ThreadPoolPtr.get(), thread_data, NULL);
-	g_mutex_unlock (&mutex);
+	g_mutex_unlock (&g_thumbnailPoolMutex);
 }
 
 #if HAVE_GDK_PIXBUF
@@ -1376,8 +1378,7 @@ GdkPixbuf * QuiverFile::QuiverFileImpl::GetThumbnail(int iSize /* = 0 */,
 
 void QuiverFile::QuiverFileImpl::SaveThumbnail(GdkPixbuf* pixbuf, const char* uri, const char* path, time_t mtime, gint64 size, int width, int height, int orientation)
 {
-	static GMutex mutex = { 0 };
-	g_mutex_lock (&mutex);
+	g_mutex_lock (&g_thumbnailPoolMutex);
 	if (NULL == c_ThreadPoolPtr.get())
 	{
 		c_ThreadPoolPtr = boost::shared_ptr<GThreadPool> (
@@ -1389,7 +1390,7 @@ void QuiverFile::QuiverFileImpl::SaveThumbnail(GdkPixbuf* pixbuf, const char* ur
 	ThumbnailSaveThreadData *thread_data = new ThumbnailSaveThreadData(pixbuf, uri, path, mtime, size, width, height, orientation);
 
 	g_thread_pool_push(c_ThreadPoolPtr.get(), thread_data, NULL);
-	g_mutex_unlock (&mutex);
+	g_mutex_unlock (&g_thumbnailPoolMutex);
 }
 #endif
 
