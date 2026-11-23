@@ -221,6 +221,11 @@ TEST_CASE("ImageFilterState GPS filter uses cached coordinates only",
 
 	REQUIRE_FALSE(qf.HasCachedGPS());
 
+	ImageFilterState state;
+	state.gps = ImageFilterState::GpsFilter::HasGps;
+	REQUIRE(state.MatchesBase(qf, false));
+	REQUIRE_FALSE(state.MatchesBase(qf, true));
+
 	double lat = 0.0, lon = 0.0, alt = 0.0;
 	bool hasAlt = false;
 	REQUIRE(qf.GetGPSCoordinates(lat, lon, hasAlt, alt));
@@ -229,8 +234,6 @@ TEST_CASE("ImageFilterState GPS filter uses cached coordinates only",
 	REQUIRE(lon < -123.4);
 	REQUIRE(lon > -123.5);
 
-	ImageFilterState state;
-	state.gps = ImageFilterState::GpsFilter::HasGps;
 	REQUIRE(state.MatchesBase(qf, false));
 	REQUIRE(state.MatchesBase(qf, true));
 
