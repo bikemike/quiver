@@ -237,7 +237,7 @@ TEST_CASE("QuiverFileOps empty area drop target", "[unit][fileops][fast]")
 // preloading - highlighting then is what made a refused drop look accepted
 // (a file over the folder it already lives in showed green and moved
 // nothing), so "unknown" has to answer as "not a target".
-TEST_CASE("QuiverClipboard drop contents decide a hover", "[unit][fileops][dnd]")
+TEST_CASE("QuiverClipboard drop contents decide a hover", "[gui][unit][fileops][dnd]")
 {
     REQUIRE_DISPLAY();
 

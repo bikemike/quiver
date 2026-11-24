@@ -5,7 +5,7 @@
 #include "test_helpers.h"
 #include <string>
 
-TEST_CASE("Video Controls Configuration and Formatting", "[unit][video][controls]")
+TEST_CASE("Video Controls Configuration and Formatting", "[gui][unit][video][controls]")
 {
     REQUIRE_DISPLAY();
 

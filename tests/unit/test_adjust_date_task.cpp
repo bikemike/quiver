@@ -464,7 +464,7 @@ TEST_CASE("AdjustDateTask Mixed Batch of Images and Videos", "[unit][adjust_date
     g_unlink(tmpVidPath);
 }
 
-TEST_CASE("AdjustDateDialog radio options mutual exclusivity", "[unit][adjust_date][dialog]")
+TEST_CASE("AdjustDateDialog radio options mutual exclusivity", "[gui][unit][adjust_date][dialog]")
 {
     REQUIRE_DISPLAY();
     GtkBuilder* builder = gtk_builder_new();

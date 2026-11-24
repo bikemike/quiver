@@ -829,7 +829,7 @@ TEST_CASE("FolderTree Selection and Keyboard Navigation", "[unit][foldertree][gu
     }
 }
 
-TEST_CASE("Special Folder Icons in FolderTree and QuiverFile", "[unit][foldertree][quiverfile][icons]")
+TEST_CASE("Special Folder Icons in FolderTree and QuiverFile", "[gui][unit][foldertree][quiverfile][icons]")
 {
     REQUIRE_DISPLAY();
 
@@ -1666,7 +1666,7 @@ TEST_CASE("FolderTree Left/Right arrow navigation and Menu key", "[unit][foldert
     while (g_main_context_iteration(NULL, FALSE));
 }
 
-TEST_CASE("FolderTree Add Bookmark context menu action", "[unit][foldertree][bookmarks]")
+TEST_CASE("FolderTree Add Bookmark context menu action", "[gui][unit][foldertree][bookmarks]")
 {
     REQUIRE_DISPLAY();
 
@@ -1734,7 +1734,7 @@ TEST_CASE("FolderTree Add Bookmark context menu action", "[unit][foldertree][boo
     }
 }
 
-TEST_CASE("FolderTree Edit Bookmark context menu action", "[unit][foldertree][bookmarks]")
+TEST_CASE("FolderTree Edit Bookmark context menu action", "[gui][unit][foldertree][bookmarks]")
 {
     REQUIRE_DISPLAY();
     FolderTreeTestConfigFixture cfg;
@@ -2225,7 +2225,7 @@ TEST_CASE("FolderTree directory rows display tree expander arrows and bind list 
     gtk_window_destroy(GTK_WINDOW(win));
 }
 
-TEST_CASE("FolderTree unavailable bookmark triggers HUD toast and rejects selection", "[unit][foldertree][bookmarks]")
+TEST_CASE("FolderTree unavailable bookmark triggers HUD toast and rejects selection", "[gui][unit][foldertree][bookmarks]")
 {
     REQUIRE_DISPLAY();
     FolderTreeTestConfigFixture configFixture;

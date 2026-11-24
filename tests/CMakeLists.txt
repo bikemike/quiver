@@ -76,15 +76,50 @@ target_link_libraries(quiver_unit_tests PRIVATE
     Catch2::Catch2
 )
 
-# Register with CTest
+# Register with CTest.  Catch2 discovery creates one process per test case,
+# and every process pays the GTK/GStreamer/FFmpeg startup cost again; that
+# dominates the runtime for the short tests.  Shards keep the same suite in a
+# few long-lived processes while still letting CTest run them in parallel.
+# Set this to 0 to get one CTest entry per Catch2 case back.
+set(QUIVER_CTEST_SHARD_COUNT "8" CACHE STRING
+    "Number of quiver_unit_tests processes used by CTest (0 disables sharding)")
+if(NOT QUIVER_CTEST_SHARD_COUNT MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "QUIVER_CTEST_SHARD_COUNT must be a non-negative integer")
+endif()
+
 # SKIP_RETURN_CODE 4 is what Catch2 returns when every matched test was
 # skipped (eg the display gives an image view no allocation, so a pointer
 # cannot be placed over it). Catch2 only sets this itself from 3.5.0, and a
 # test that skips has to stay out of the failed list on the older releases
 # the Debian/Ubuntu packages ship.
-catch_discover_tests(quiver_unit_tests
-    PROPERTIES LABELS "unit" SKIP_RETURN_CODE 4
-)
+if(QUIVER_CTEST_SHARD_COUNT GREATER 0)
+    # GUI cases present real windows and share one X/DBus session, so they run
+    # together in one serial process instead of racing each other for focus.
+    add_test(
+        NAME quiver_unit_tests_gui
+        COMMAND quiver_unit_tests "[gui]" --reporter compact
+    )
+    set_tests_properties(quiver_unit_tests_gui
+        PROPERTIES LABELS "unit;gui" SKIP_RETURN_CODE 4 RUN_SERIAL TRUE)
+
+    math(EXPR QUIVER_CTEST_LAST_SHARD "${QUIVER_CTEST_SHARD_COUNT} - 1")
+    foreach(shard RANGE 0 ${QUIVER_CTEST_LAST_SHARD})
+        add_test(
+            NAME quiver_unit_tests_shard_${shard}_of_${QUIVER_CTEST_SHARD_COUNT}
+            COMMAND quiver_unit_tests
+                "~[gui]"
+                --shard-count ${QUIVER_CTEST_SHARD_COUNT}
+                --shard-index ${shard}
+                --reporter compact
+        )
+        set_tests_properties(quiver_unit_tests_shard_${shard}_of_${QUIVER_CTEST_SHARD_COUNT}
+            PROPERTIES LABELS "unit" SKIP_RETURN_CODE 4)
+    endforeach()
+else()
+    catch_discover_tests(quiver_unit_tests
+        PROPERTIES LABELS "unit" SKIP_RETURN_CODE 4
+    )
+endif()
 
 # Custom test runners & display targets
 add_custom_target(check

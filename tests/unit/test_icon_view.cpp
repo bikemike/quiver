@@ -486,7 +486,7 @@ TEST_CASE("QuiverIconView Filmstrip Overlay Scaling and Asset Selection", "[gui]
     g_object_unref(scrolled);
 }
 
-TEST_CASE("QuiverIconView Activate Modifiers", "[iconview][activate]")
+TEST_CASE("QuiverIconView Activate Modifiers", "[gui][iconview][activate]")
 {
     REQUIRE_DISPLAY();
 
@@ -510,7 +510,7 @@ TEST_CASE("QuiverIconView Activate Modifiers", "[iconview][activate]")
     g_object_unref(iconview);
 }
 
-TEST_CASE("QuiverIconView Cell Selected Check", "[iconview][selection]")
+TEST_CASE("QuiverIconView Cell Selected Check", "[gui][iconview][selection]")
 {
     REQUIRE_DISPLAY();
 
@@ -702,7 +702,7 @@ TEST_CASE("Page Up and Page Down are mirror images")
     }
 }
 
-TEST_CASE("Ctrl-A select all marks every cell, and clearing empties it again")
+TEST_CASE("Ctrl-A select all marks every cell, and clearing empties it again", "[gui]")
 {
     REQUIRE_DISPLAY();
 

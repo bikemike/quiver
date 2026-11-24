@@ -662,7 +662,7 @@ TEST_CASE("QuiverUtils IsDirectoryURI and GetUniqueFolderName", "[unit][fileops]
     g_free(tmp_dir);
 }
 
-TEST_CASE("QuiverUtils EnablePopoverMenuIcons and Preferences UI", "[unit][popover][fast]")
+TEST_CASE("QuiverUtils EnablePopoverMenuIcons and Preferences UI", "[gui][unit][popover][fast]")
 {
     REQUIRE_DISPLAY();
     gtk_init();

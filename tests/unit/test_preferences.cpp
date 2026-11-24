@@ -158,7 +158,7 @@ TEST_CASE_METHOD(TestPreferencesFixture, "Reset flushes even with dangling refer
     ExternalTools::Reset();
 }
 
-TEST_CASE_METHOD(TestPreferencesFixture, "Kinetic Scrolling preference support", "[unit][prefs][kinetic]")
+TEST_CASE_METHOD(TestPreferencesFixture, "Kinetic Scrolling preference support", "[gui][unit][prefs][kinetic]")
 {
     // the last part of this builds a widget to read the scroll setting off it
     REQUIRE_DISPLAY();

@@ -128,7 +128,7 @@ static bool zoom_travels_through(const boost::shared_ptr<Viewer> &viewer,
     return passed_through;
 }
 
-TEST_CASE("Viewer Control Overlays Structure and Styling", "[unit][viewer][overlay]")
+TEST_CASE("Viewer Control Overlays Structure and Styling", "[gui][unit][viewer][overlay]")
 {
     REQUIRE_DISPLAY();
 
@@ -228,7 +228,7 @@ TEST_CASE("Viewer Control Overlays Structure and Styling", "[unit][viewer][overl
     REQUIRE(gtk_widget_has_css_class(centerPlay, "circular"));
 }
 
-TEST_CASE("Viewer Slideshow State Management", "[unit][viewer][slideshow]")
+TEST_CASE("Viewer Slideshow State Management", "[gui][unit][viewer][slideshow]")
 {
     REQUIRE_DISPLAY();
 
@@ -290,7 +290,7 @@ TEST_CASE("Viewer Slideshow State Management", "[unit][viewer][slideshow]")
     REQUIRE_FALSE(viewer->IsSlideShowPaused());
 }
 
-TEST_CASE("Viewer GTK4 Gesture Controllers", "[unit][viewer][gestures]")
+TEST_CASE("Viewer GTK4 Gesture Controllers", "[gui][unit][viewer][gestures]")
 {
     REQUIRE_DISPLAY();
 
@@ -372,7 +372,7 @@ TEST_CASE("Viewer GTK4 Gesture Controllers", "[unit][viewer][gestures]")
     REQUIRE(click_button == 0); // 0 means any button, allowing button 2 (middle click)
 }
 
-TEST_CASE("Viewer Overlay Button Sensitivities and Hover Controller", "[unit][viewer][sensitivity]")
+TEST_CASE("Viewer Overlay Button Sensitivities and Hover Controller", "[gui][unit][viewer][sensitivity]")
 {
     REQUIRE_DISPLAY();
 
@@ -524,7 +524,7 @@ TEST_CASE("Viewer Overlay Button Sensitivities and Hover Controller", "[unit][vi
     viewer.reset();
 }
 
-TEST_CASE("Viewer Mute and Volume Control", "[unit][viewer][mute]")
+TEST_CASE("Viewer Mute and Volume Control", "[gui][unit][viewer][mute]")
 {
     REQUIRE_DISPLAY();
 
@@ -547,7 +547,7 @@ TEST_CASE("Viewer Mute and Volume Control", "[unit][viewer][mute]")
     REQUIRE_FALSE(viewer->IsMuted());
 }
 
-TEST_CASE("Viewer Overlay Slideshow Button and Play State", "[unit][viewer][overlay_slideshow]")
+TEST_CASE("Viewer Overlay Slideshow Button and Play State", "[gui][unit][viewer][overlay_slideshow]")
 {
     REQUIRE_DISPLAY();
 
@@ -647,7 +647,7 @@ TEST_CASE("Viewer Overlay Slideshow Button and Play State", "[unit][viewer][over
     viewer.reset();
 }
 
-TEST_CASE("Viewer Zoom In and Zoom Out Anchor Behavior", "[unit][viewer][zoom]")
+TEST_CASE("Viewer Zoom In and Zoom Out Anchor Behavior", "[gui][unit][viewer][zoom]")
 {
     REQUIRE_DISPLAY();
 
@@ -736,7 +736,7 @@ TEST_CASE("Viewer Zoom In and Zoom Out Anchor Behavior", "[unit][viewer][zoom]")
     REQUIRE_FALSE(viewer->IsVideoZoomAnchorCenter());
 }
 
-TEST_CASE("Viewer HUD Position and Filmstrip Collision Avoidance", "[unit][viewer][hud_position]")
+TEST_CASE("Viewer HUD Position and Filmstrip Collision Avoidance", "[gui][unit][viewer][hud_position]")
 {
     REQUIRE_DISPLAY();
 
@@ -789,7 +789,7 @@ TEST_CASE("Viewer HUD Position and Filmstrip Collision Avoidance", "[unit][viewe
 }
 
 TEST_CASE("The filmstrip can still be summoned while a video plays",
-          "[unit][viewer][filmstrip][video]")
+          "[gui][unit][viewer][filmstrip][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -857,7 +857,7 @@ TEST_CASE("The filmstrip can still be summoned while a video plays",
     }
 }
 
-TEST_CASE("Viewer HUD and Filmstrip Auto-Hide Timeout", "[unit][viewer][timeout]")
+TEST_CASE("Viewer HUD and Filmstrip Auto-Hide Timeout", "[gui][unit][viewer][timeout]")
 {
     REQUIRE_DISPLAY();
 
@@ -916,7 +916,7 @@ TEST_CASE("Viewer HUD and Filmstrip Auto-Hide Timeout", "[unit][viewer][timeout]
     viewer.reset();
 }
 
-TEST_CASE("Viewer ResetIdleCursor and Save Dialog Prompt callbacks", "[unit][viewer][cursor]")
+TEST_CASE("Viewer ResetIdleCursor and Save Dialog Prompt callbacks", "[gui][unit][viewer][cursor]")
 {
     REQUIRE_DISPLAY();
 
@@ -1029,7 +1029,7 @@ TEST_CASE("Viewer ResetIdleCursor and Save Dialog Prompt callbacks", "[unit][vie
     viewer.reset();
 }
 
-TEST_CASE("QuiverRotatedPaintable functionality", "[unit][viewer][paintable]")
+TEST_CASE("QuiverRotatedPaintable functionality", "[gui][unit][viewer][paintable]")
 {
     REQUIRE_DISPLAY();
 
@@ -1093,7 +1093,7 @@ TEST_CASE("QuiverRotatedPaintable functionality", "[unit][viewer][paintable]")
     g_object_unref(tex);
 }
 
-TEST_CASE("Viewer video rotation functionality", "[unit][viewer][video]")
+TEST_CASE("Viewer video rotation functionality", "[gui][unit][viewer][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -1128,7 +1128,7 @@ TEST_CASE("Viewer video rotation functionality", "[unit][viewer][video]")
     viewer.reset();
 }
 
-TEST_CASE("Viewer center play button scrollwheel navigation", "[unit][viewer][playbtn]")
+TEST_CASE("Viewer center play button scrollwheel navigation", "[gui][unit][viewer][playbtn]")
 {
     REQUIRE_DISPLAY();
 
@@ -1192,7 +1192,7 @@ TEST_CASE("Viewer center play button scrollwheel navigation", "[unit][viewer][pl
     viewer.reset();
 }
 
-TEST_CASE("Video Glitch Detector initialization and real-time monitoring", "[unit][viewer][glitch]")
+TEST_CASE("Video Glitch Detector initialization and real-time monitoring", "[gui][unit][viewer][glitch]")
 {
     REQUIRE_DISPLAY();
 
@@ -1233,7 +1233,7 @@ TEST_CASE("Video Glitch Detector initialization and real-time monitoring", "[uni
     viewer.reset();
 }
 
-TEST_CASE("Viewer Video Kinetic Scrolling and Pan Deceleration", "[unit][viewer][video][kinetic]")
+TEST_CASE("Viewer Video Kinetic Scrolling and Pan Deceleration", "[gui][unit][viewer][video][kinetic]")
 {
     REQUIRE_DISPLAY();
 
@@ -1480,7 +1480,7 @@ TEST_CASE("Viewer Video Kinetic Scrolling and Pan Deceleration", "[unit][viewer]
 // "MaximizeForDisplay" - if a previous viewer had registered it and was
 // destroyed without removing it, that activation ran the old viewer's
 // handler on a freed object and crashed inside gtk_widget_set_visible().
-TEST_CASE("Viewer actions do not outlive the viewer", "[unit][viewer][actions]")
+TEST_CASE("Viewer actions do not outlive the viewer", "[gui][unit][viewer][actions]")
 {
     REQUIRE_DISPLAY();
 
@@ -1535,7 +1535,7 @@ static GdkTexture *make_flat_texture(int w, int h, guchar r, guchar g, guchar b)
     return tex;
 }
 
-TEST_CASE("Viewer keep zoom and pan preserves the image centre", "[unit][viewer][zoomkeep]")
+TEST_CASE("Viewer keep zoom and pan preserves the image centre", "[gui][unit][viewer][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -1663,7 +1663,7 @@ TEST_CASE("Viewer keep zoom and pan preserves the image centre", "[unit][viewer]
     while (g_main_context_iteration(NULL, FALSE));
 }
 
-TEST_CASE("Viewer HUD view mode split button", "[unit][viewer][overlay][zoomkeep]")
+TEST_CASE("Viewer HUD view mode split button", "[gui][unit][viewer][overlay][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -1827,7 +1827,7 @@ TEST_CASE("Viewer HUD view mode split button", "[unit][viewer][overlay][zoomkeep
     CHECK(QuiverUtils::GetAction("ZoomKeep") == nullptr);
 }
 
-TEST_CASE("Viewer view modes stay available while zoomed", "[unit][viewer][zoomkeep]")
+TEST_CASE("Viewer view modes stay available while zoomed", "[gui][unit][viewer][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -1877,7 +1877,7 @@ TEST_CASE("Viewer view modes stay available while zoomed", "[unit][viewer][zoomk
     viewer.reset();
 }
 
-TEST_CASE("Viewer HUD keeps its layout across image and video", "[unit][viewer][overlay][video]")
+TEST_CASE("Viewer HUD keeps its layout across image and video", "[gui][unit][viewer][overlay][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -1986,7 +1986,7 @@ TEST_CASE("Viewer HUD keeps its layout across image and video", "[unit][viewer][
     viewer.reset();
 }
 
-TEST_CASE("Viewer shows a video in the viewer's view mode", "[unit][viewer][zoomkeep][video]")
+TEST_CASE("Viewer shows a video in the viewer's view mode", "[gui][unit][viewer][zoomkeep][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -2110,7 +2110,7 @@ TEST_CASE("Viewer shows a video in the viewer's view mode", "[unit][viewer][zoom
     viewer.reset();
 }
 
-TEST_CASE("Viewer shows the nav control for a zoomed video preview", "[unit][viewer][video][zoomkeep]")
+TEST_CASE("Viewer shows the nav control for a zoomed video preview", "[gui][unit][viewer][video][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -2185,7 +2185,7 @@ TEST_CASE("Viewer shows the nav control for a zoomed video preview", "[unit][vie
     viewer.reset();
 }
 
-TEST_CASE("Viewer plays a video at the zoom and pan its quick preview was left at", "[unit][viewer][video][zoomkeep]")
+TEST_CASE("Viewer plays a video at the zoom and pan its quick preview was left at", "[gui][unit][viewer][video][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -2258,7 +2258,7 @@ TEST_CASE("Viewer plays a video at the zoom and pan its quick preview was left a
 }
 
 TEST_CASE("Viewer shows a zoomed video's quick preview at the zoom it will play at",
-          "[unit][viewer][zoomkeep][video]")
+          "[gui][unit][viewer][zoomkeep][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -2382,7 +2382,7 @@ TEST_CASE("Viewer shows a zoomed video's quick preview at the zoom it will play 
 }
 
 TEST_CASE("Viewer keeps a deep zoom framed when a picture is redelivered sharper",
-          "[unit][viewer][zoomkeep][imageview]")
+          "[gui][unit][viewer][zoomkeep][imageview]")
 {
     REQUIRE_DISPLAY();
 
@@ -2454,7 +2454,7 @@ TEST_CASE("Viewer keeps a deep zoom framed when a picture is redelivered sharper
 }
 
 TEST_CASE("Viewer keeps \"keep zoom and pan\" selected while zooming a video",
-          "[unit][viewer][zoomkeep][video]")
+          "[gui][unit][viewer][zoomkeep][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -2566,7 +2566,7 @@ TEST_CASE("Viewer keeps \"keep zoom and pan\" selected while zooming a video",
 }
 
 TEST_CASE("Viewer keeps the view mode when it is given a different image list",
-          "[unit][viewer][zoomkeep]")
+          "[gui][unit][viewer][zoomkeep]")
 {
 	REQUIRE_DISPLAY();
 
@@ -2641,7 +2641,7 @@ TEST_CASE("Viewer keeps the view mode when it is given a different image list",
 }
 
 TEST_CASE("Viewer zooms a video's quick preview toward the pointer",
-          "[unit][viewer][video][zoomkeep]")
+          "[gui][unit][viewer][video][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -2738,7 +2738,7 @@ TEST_CASE("Viewer zooms a video's quick preview toward the pointer",
 }
 
 TEST_CASE("A quick preview stops being the framing once the video page is up",
-          "[unit][viewer][video][pan]")
+          "[gui][unit][viewer][video][pan]")
 {
     REQUIRE_DISPLAY();
 
@@ -2830,7 +2830,7 @@ TEST_CASE("A quick preview stops being the framing once the video page is up",
 }
 
 TEST_CASE("A video's quick preview eases into its zoom instead of arriving at it",
-          "[unit][viewer][video][zoom]")
+          "[gui][unit][viewer][video][zoom]")
 {
     REQUIRE_DISPLAY();
 
@@ -2894,7 +2894,7 @@ TEST_CASE("A video's quick preview eases into its zoom instead of arriving at it
 }
 
 TEST_CASE("Viewer keeps the zoom when switching between a still and a video",
-          "[unit][viewer][zoomkeep][video]")
+          "[gui][unit][viewer][zoomkeep][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -2979,7 +2979,7 @@ TEST_CASE("Viewer keeps the zoom when switching between a still and a video",
 }
 
 TEST_CASE("Viewer keeps the pan when another item is chosen after a trip to the browser",
-          "[unit][viewer][zoomkeep][browser]")
+          "[gui][unit][viewer][zoomkeep][browser]")
 {
     REQUIRE_DISPLAY();
 
@@ -3087,7 +3087,7 @@ TEST_CASE("Viewer keeps the pan when another item is chosen after a trip to the 
 }
 
 TEST_CASE("Viewer keeps the zoom centre of the picture when the aspect ratio changes",
-          "[unit][viewer][zoomkeep][video]")
+          "[gui][unit][viewer][zoomkeep][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -3221,7 +3221,7 @@ TEST_CASE("Viewer keeps the zoom centre of the picture when the aspect ratio cha
 }
 
 TEST_CASE("Viewer keeps a video's zoom and pan across items as a fraction of the frame",
-          "[unit][viewer][zoomkeep][video]")
+          "[gui][unit][viewer][zoomkeep][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -3327,7 +3327,7 @@ TEST_CASE("Viewer keeps a video's zoom and pan across items as a fraction of the
     viewer.reset();
 }
 
-TEST_CASE("Viewer keeps the zoom for an image delivered from the cache", "[unit][viewer][zoomkeep]")
+TEST_CASE("Viewer keeps the zoom for an image delivered from the cache", "[gui][unit][viewer][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -3428,7 +3428,7 @@ TEST_CASE("Viewer keeps the zoom for an image delivered from the cache", "[unit]
     while (g_main_context_iteration(NULL, FALSE));
 }
 
-TEST_CASE("Viewer keeps the zoom while switching between stills", "[unit][viewer][zoomkeep]")
+TEST_CASE("Viewer keeps the zoom while switching between stills", "[gui][unit][viewer][zoomkeep]")
 {
     REQUIRE_DISPLAY();
 
@@ -3485,7 +3485,7 @@ TEST_CASE("Viewer keeps the zoom while switching between stills", "[unit][viewer
 }
 
 TEST_CASE("Zooming a still leaves the next one in the mode it was in before the zoom",
-          "[unit][viewer][zoom]")
+          "[gui][unit][viewer][zoom]")
 {
     REQUIRE_DISPLAY();
 
@@ -3614,7 +3614,7 @@ TEST_CASE("Zooming a still leaves the next one in the mode it was in before the 
 }
 
 TEST_CASE("The view mode stays ticked while a zoom is in force",
-          "[unit][viewer][zoom][hud]")
+          "[gui][unit][viewer][zoom][hud]")
 {
     REQUIRE_DISPLAY();
 
@@ -3713,7 +3713,7 @@ TEST_CASE("The view mode stays ticked while a zoom is in force",
 }
 
 TEST_CASE("The pointer is not taken away while it is over a visible filmstrip",
-          "[unit][viewer][overlay][filmstrip]")
+          "[gui][unit][viewer][overlay][filmstrip]")
 {
     REQUIRE_DISPLAY();
 
@@ -3824,7 +3824,7 @@ TEST_CASE("The pointer is not taken away while it is over a visible filmstrip",
 }
 
 TEST_CASE("A view that is blanked between items keeps the framing of the next one",
-          "[unit][viewer][zoomkeep][imageview]")
+          "[gui][unit][viewer][zoomkeep][imageview]")
 {
     REQUIRE_DISPLAY();
 
@@ -3923,7 +3923,7 @@ TEST_CASE("A view that is blanked between items keeps the framing of the next on
     while (g_main_context_iteration(NULL, FALSE));
 }
 
-TEST_CASE("Viewer hands the pointer back when it leaves for the browser", "[unit][viewer][cursor]")
+TEST_CASE("Viewer hands the pointer back when it leaves for the browser", "[gui][unit][viewer][cursor]")
 {
     REQUIRE_DISPLAY();
 
@@ -3988,7 +3988,7 @@ TEST_CASE("Viewer hands the pointer back when it leaves for the browser", "[unit
 }
 
 TEST_CASE("Viewer preserves user zoom when full image loads after quick preview",
-          "[unit][viewer][zoom]")
+          "[gui][unit][viewer][zoom]")
 {
     REQUIRE_DISPLAY();
 
@@ -4046,7 +4046,7 @@ TEST_CASE("Viewer preserves user zoom when full image loads after quick preview"
 }
 
 TEST_CASE("Viewer filmstrip stays enabled in preferences and restores when exiting fullscreen",
-          "[unit][viewer][fullscreen][filmstrip]")
+          "[gui][unit][viewer][fullscreen][filmstrip]")
 {
     REQUIRE_DISPLAY();
 
@@ -4113,7 +4113,7 @@ TEST_CASE("Viewer filmstrip stays enabled in preferences and restores when exiti
 }
 
 TEST_CASE("QuiverImageView crossfade transition activates and preserves across preview to full decode",
-          "[unit][imageview][transition]")
+          "[gui][unit][imageview][transition]")
 {
     REQUIRE_DISPLAY();
 
@@ -4172,7 +4172,7 @@ TEST_CASE("QuiverImageView crossfade transition activates and preserves across p
 }
 
 TEST_CASE("Viewer slideshow activates crossfade transition on advance",
-          "[unit][viewer][slideshow][transition]")
+          "[gui][unit][viewer][slideshow][transition]")
 {
     REQUIRE_DISPLAY();
 
@@ -4232,7 +4232,7 @@ TEST_CASE("Viewer slideshow activates crossfade transition on advance",
 }
 
 TEST_CASE("Viewer slideshow plays video without bringing up HUD or timeline or play button",
-          "[unit][viewer][slideshow][video]")
+          "[gui][unit][viewer][slideshow][video]")
 {
     REQUIRE_DISPLAY();
 
@@ -4311,6 +4311,10 @@ TEST_CASE("Viewer slideshow plays video without bringing up HUD or timeline or p
     g_object_unref(controllers);
 
     settle(10);
+    for (int i = 0; i < 50 && (!gtk_widget_get_visible(hudBar) || !gtk_widget_get_visible(timeline)); ++i)
+    {
+        settle(2);
+    }
 
     /* Pointer movement brings up HUD and timeline, but not center play button */
     CHECK(gtk_widget_get_visible(hudBar));
@@ -4326,7 +4330,7 @@ TEST_CASE("Viewer slideshow plays video without bringing up HUD or timeline or p
     viewer.reset();
 }
 
-TEST_CASE("Viewer loading progress HUD shows and hides properly", "[unit][viewer][overlay]")
+TEST_CASE("Viewer loading progress HUD shows and hides properly", "[gui][unit][viewer][overlay]")
 {
     REQUIRE_DISPLAY();
     ViewerPtr viewer(new Viewer());
@@ -4369,7 +4373,7 @@ TEST_CASE("Viewer loading progress HUD shows and hides properly", "[unit][viewer
 
 
 TEST_CASE("Viewer delete keeps the following image in the same slot",
-          "[unit][viewer][delete]")
+          "[gui][unit][viewer][delete]")
 {
     REQUIRE_DISPLAY();
     gchar* tpl = g_strdup("/tmp/quiver_viewer_delete_slot_XXXXXX");
@@ -4451,7 +4455,7 @@ TEST_CASE("Viewer delete keeps the following image in the same slot",
 }
 
 TEST_CASE("Viewer delete after region filter reapply removes current item",
-          "[unit][viewer][delete][region]")
+          "[gui][unit][viewer][delete][region]")
 {
     REQUIRE_DISPLAY();
     gchar* tpl = g_strdup("/tmp/quiver_viewer_region_delete_XXXXXX");

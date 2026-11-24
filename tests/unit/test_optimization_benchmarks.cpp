@@ -206,7 +206,7 @@ TEST_CASE("Optimization Benchmark: ThumbLoader Cache-Hit Early Return vs Re-add"
     CHECK(fastUs < 10.0);
 }
 
-TEST_CASE("Statusbar: Load time displays correctly for preloaded and non-preloaded images", "[unit][statusbar][loadtime]")
+TEST_CASE("Statusbar: Load time displays correctly for preloaded and non-preloaded images", "[gui][unit][statusbar][loadtime]")
 {
     REQUIRE_DISPLAY();
 
@@ -275,7 +275,7 @@ TEST_CASE("Statusbar: Load time displays correctly for preloaded and non-preload
     g_free(videoUri);
 }
 
-TEST_CASE("Statusbar shows file name when file info is unavailable", "[unit][statusbar]")
+TEST_CASE("Statusbar shows file name when file info is unavailable", "[gui][unit][statusbar]")
 {
     REQUIRE_DISPLAY();
 

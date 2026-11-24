@@ -375,7 +375,7 @@ TEST_CASE("ShortcutManager Dynamic Tooltips", "[unit][shortcuts][fast]")
     sm.RemoveShortcutsChangedCallback(test_cb, &callback_called);
 }
 
-TEST_CASE("ShortcutManager Viewer/Browser Mode Transition and Secondary Action Accelerators", "[unit][shortcuts]")
+TEST_CASE("ShortcutManager Viewer/Browser Mode Transition and Secondary Action Accelerators", "[gui][unit][shortcuts]")
 {
     REQUIRE_DISPLAY();
     extern GtkApplication *g_pApp;

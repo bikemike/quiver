@@ -23,7 +23,7 @@ static std::string GstTimeFormat(gint64 time)
     return res;
 }
 
-TEST_CASE("GStreamer Library Pipeline and Media Verification", "[lib][gstreamer][video]")
+TEST_CASE("GStreamer Library Pipeline and Media Verification", "[gui][lib][gstreamer][video]")
 {
     // the pipelines below are played through a real video sink
     REQUIRE_DISPLAY();
