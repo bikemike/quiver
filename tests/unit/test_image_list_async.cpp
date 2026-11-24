@@ -76,7 +76,11 @@ static void pump_until(std::function<bool()> done, guint timeout_ms = 10000)
     gint64 deadline = g_get_monotonic_time() + timeout_ms * G_TIME_SPAN_MILLISECOND;
     while (g_get_monotonic_time() < deadline && !done())
     {
-        g_main_context_iteration(nullptr, TRUE);
+        /* Blocking iteration can wait forever once the worker has finished
+         * and no further GLib sources are pending, even though the deadline
+         * has passed. */
+        g_main_context_iteration(nullptr, FALSE);
+        g_usleep(1000);
     }
 }
 
