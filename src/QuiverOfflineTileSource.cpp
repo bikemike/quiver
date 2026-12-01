@@ -5,11 +5,15 @@
 #include <cairo.h>
 #include <gdk/gdk.h>
 #include <glib.h>
-#include <math.h>
 
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 namespace
 {
@@ -150,14 +154,14 @@ double LatToWorldY(double lat, double worldWidth)
 	if (clamped < kMinLatitude) clamped = kMinLatitude;
 	if (clamped > kMaxLatitude) clamped = kMaxLatitude;
 	const double rad = clamped * M_PI / 180.0;
-	const double merc = std::log(std::tan(M_PI / 4.0 + rad / 2.0));
+	const double merc = log(tan(M_PI / 4.0 + rad / 2.0));
 	return (1.0 - merc / M_PI) / 2.0 * worldWidth;
 }
 
 double WorldYToLat(double y, double worldWidth)
 {
 	const double n = M_PI - 2.0 * M_PI * y / worldWidth;
-	return 180.0 / M_PI * std::atan(0.5 * (std::exp(n) - std::exp(-n)));
+	return 180.0 / M_PI * atan(0.5 * (exp(n) - exp(-n)));
 }
 
 bool IsDarkTheme()
@@ -206,13 +210,13 @@ GdkTexture* RenderTile(guint zoom, guint x, guint y, guint pixelSize)
 		cairo_set_source_rgb(cr, 0.78, 0.87, 0.95);
 	cairo_paint(cr);
 
-	const double worldWidth = kTileSize * std::pow(2.0, (double)zoom);
+	const double worldWidth = kTileSize * pow(2.0, (double)zoom);
 	const double originX = (double)x * (double)pixelSize;
 	const double originY = (double)y * (double)pixelSize;
 	const double scale = (double)pixelSize / kTileSize;
 
-	const double lonLeft = 360.0 * (double)x / std::pow(2.0, (double)zoom) - 180.0;
-	const double lonRight = 360.0 * (double)(x + 1) / std::pow(2.0, (double)zoom) - 180.0;
+	const double lonLeft = 360.0 * (double)x / pow(2.0, (double)zoom) - 180.0;
+	const double lonRight = 360.0 * (double)(x + 1) / pow(2.0, (double)zoom) - 180.0;
 	const double latTop = WorldYToLat((double)y * kTileSize, worldWidth);
 	const double latBottom = WorldYToLat((double)(y + 1) * kTileSize, worldWidth);
 	auto intersectsTile = [&](const WorldFeature& feature) {

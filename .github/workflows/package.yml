@@ -108,6 +108,8 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-47
       options: --privileged
+      volumes:
+        - /var/lib/flatpak
     steps:
       - name: Checkout source
         uses: actions/checkout@v4

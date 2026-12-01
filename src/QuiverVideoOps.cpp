@@ -13,6 +13,7 @@ extern "C" {
 }
 
 #include <string.h>
+#include <atomic>
 #include <string>
 #include <utility>
 #include <memory>

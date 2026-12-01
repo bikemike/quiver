@@ -6,7 +6,19 @@
 #include <gtk/gtk.h>
 #include <json-glib/json-glib.h>
 #include <libsoup/soup.h>
+#ifdef __cplusplus
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <type_traits>
+#include <utility>
+#define this self
+#endif
 #include <shumate/shumate.h>
+#ifdef __cplusplus
+#undef this
+#endif
 
 #include <algorithm>
 #include <atomic>

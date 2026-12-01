@@ -4,6 +4,45 @@ if (POLICY CMP0167)
 endif()
 project(quiver VERSION 0.3.0 LANGUAGES C CXX)
 
+if(DEFINED ENV{SNAPCRAFT_GNOME_SDK})
+  if(DEFINED ENV{CRAFT_ARCH_TRIPLET_BUILD_FOR})
+    set(QUIVER_SNAP_ARCH_TRIPLET "$ENV{CRAFT_ARCH_TRIPLET_BUILD_FOR}")
+  else()
+    set(QUIVER_SNAP_ARCH_TRIPLET "${CMAKE_LIBRARY_ARCHITECTURE}")
+  endif()
+  set(QUIVER_SNAP_GNOME_LIBDIRS
+      "$ENV{SNAPCRAFT_GNOME_SDK}usr/lib/${QUIVER_SNAP_ARCH_TRIPLET}"
+      "$ENV{SNAPCRAFT_GNOME_SDK}usr/lib")
+  set(CMAKE_LIBRARY_PATH ${QUIVER_SNAP_GNOME_LIBDIRS} ${CMAKE_LIBRARY_PATH})
+  set(CMAKE_INCLUDE_PATH "$ENV{SNAPCRAFT_GNOME_SDK}usr/include" ${CMAKE_INCLUDE_PATH})
+  set(ENV{PKG_CONFIG_PATH}
+      "$ENV{SNAPCRAFT_GNOME_SDK}usr/lib/${QUIVER_SNAP_ARCH_TRIPLET}/pkgconfig:$ENV{SNAPCRAFT_GNOME_SDK}usr/share/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+  set(CMAKE_PREFIX_PATH "$ENV{SNAPCRAFT_GNOME_SDK}usr" ${CMAKE_PREFIX_PATH})
+
+  set(QUIVER_SNAP_PKG_CONFIG_PREFIXES
+      GTK4 GIO GSTREAMER SHUMATE SOUP3 JSON_GLIB GDK_PIXBUF)
+  set(QUIVER_SNAP_GNOME_LIBRARIES
+      gtk-4 pangocairo-1.0 pango-1.0 harfbuzz fribidi cairo-gobject cairo
+      gdk_pixbuf-2.0 vulkan graphene-1.0 soup-3.0 json-glib-1.0
+      gio-2.0 gobject-2.0 glib-2.0 gmodule-2.0 ffi mount blkid
+      sysprof-capture-4 epoxy)
+  foreach(quiver_snap_lib IN LISTS QUIVER_SNAP_GNOME_LIBRARIES)
+    find_library(QUIVER_SNAP_LIB_${quiver_snap_lib}
+                 NAMES ${quiver_snap_lib}
+                 PATHS ${QUIVER_SNAP_GNOME_LIBDIRS}
+                 NO_DEFAULT_PATH)
+    if(QUIVER_SNAP_LIB_${quiver_snap_lib})
+      foreach(quiver_snap_prefix IN LISTS QUIVER_SNAP_PKG_CONFIG_PREFIXES)
+        set(pkgcfg_lib_${quiver_snap_prefix}_${quiver_snap_lib}
+            "${QUIVER_SNAP_LIB_${quiver_snap_lib}}" CACHE FILEPATH
+            "Path to ${quiver_snap_lib} from the GNOME SDK" FORCE)
+      endforeach()
+    endif()
+  endforeach()
+
+  link_directories(${QUIVER_SNAP_GNOME_LIBDIRS})
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
